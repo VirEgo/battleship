@@ -3,17 +3,21 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { App } from './app';
 import { MultiplayerService } from './services/multiplayer.service';
+import { THEME_STORAGE_KEY } from './models/game-theme';
 
 describe('App shell', () => {
   let fixture: ComponentFixture<App>;
   let multiplayer: MultiplayerService;
   let previousLocation: string;
+  let previousTheme: string | null;
   let previousHistoryState: unknown;
   let base: HTMLBaseElement;
   let previousBase: string | null;
   let createdBase: boolean;
 
   beforeEach(() => {
+    previousTheme = localStorage.getItem(THEME_STORAGE_KEY);
+    localStorage.removeItem(THEME_STORAGE_KEY);
     previousLocation = window.location.href;
     previousHistoryState = window.history.state;
     const existing = document.querySelector('base');
@@ -33,6 +37,8 @@ describe('App shell', () => {
   afterEach(() => {
     fixture?.destroy();
     vi.restoreAllMocks();
+    if (previousTheme === null) localStorage.removeItem(THEME_STORAGE_KEY);
+    else localStorage.setItem(THEME_STORAGE_KEY, previousTheme);
     window.history.replaceState(previousHistoryState, '', previousLocation);
     if (createdBase) base.remove();
     else if (previousBase === null) base.removeAttribute('href');
@@ -46,6 +52,80 @@ describe('App shell', () => {
     fixture.detectChanges();
     return app;
   }
+
+
+  it('switches the accessible menu theme and artwork, and preserves it throughout solo, multiplayer and reload', async () => {
+    localStorage.setItem(THEME_STORAGE_KEY, 'classic');
+    const app = mount();
+    const host: HTMLElement = fixture.nativeElement;
+    const radio = (theme: string) => host.querySelector<HTMLInputElement>(`input[type="radio"][name="game-theme"][value="${theme}"]`)!;
+    const art = () => host.querySelector<HTMLImageElement>('.harbor-art')!;
+    expect(host.getAttribute('data-game-theme')).toBe('classic');
+    expect(radio('classic').checked).toBe(true);
+    expect(art().getAttribute('src')).toBe('harbor.webp');
+    expect(host.querySelector('.snow-decoration')).toBeNull();
+    radio('new-year').click();
+    fixture.detectChanges();
+    expect(host.getAttribute('data-game-theme')).toBe('new-year');
+    expect(radio('new-year').checked).toBe(true);
+    expect(radio('classic').checked).toBe(false);
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('new-year');
+    expect(art().getAttribute('src')).toBe('harbor-winter.webp');
+    expect(art().getAttribute('srcset')).toContain('harbor-winter-480.webp 480w');
+    expect(art().getAttribute('alt')).toBe('');
+    expect(host.querySelector('.snow-decoration')?.getAttribute('aria-hidden')).toBe('true');
+    expect(multiplayer.connect).not.toHaveBeenCalled();
+
+    app.startSinglePlayer();
+    fixture.detectChanges();
+    expect(host.getAttribute('data-game-theme')).toBe('new-year');
+    expect(host.querySelector('.snow-decoration')).toBeNull();
+    expect(host.querySelector('app-fleet-placement')).not.toBeNull();
+    app.backToMenu();
+    fixture.detectChanges();
+    expect(radio('new-year').checked).toBe(true);
+    await app.startMultiplayer();
+    fixture.detectChanges();
+    expect(host.getAttribute('data-game-theme')).toBe('new-year');
+    expect(host.querySelector('app-lobby')).not.toBeNull();
+    app.backToMenu();
+    fixture.destroy();
+
+    const remounted = mount();
+    expect(remounted.theme()).toBe('new-year');
+    expect(fixture.nativeElement.getAttribute('data-game-theme')).toBe('new-year');
+    fixture.nativeElement.querySelector('input[value="classic"]').click();
+    fixture.detectChanges();
+    expect(remounted.theme()).toBe('classic');
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('classic');
+  });
+
+  it('does not save the seasonal default until an explicit choice, even if the player clicks the already checked radio', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 30, 12));
+      const app = mount();
+      expect(app.theme()).toBe('new-year');
+      expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+      const selected: HTMLInputElement = fixture.nativeElement.querySelector('input[name="game-theme"][value="new-year"]');
+      expect(selected.checked).toBe(true);
+      selected.click();
+      fixture.detectChanges();
+      expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('new-year');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the in-memory radio selection functional if preference storage is blocked', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new DOMException('Denied', 'SecurityError'); });
+    const app = mount();
+    const choice = app.theme() === 'classic' ? 'new-year' : 'classic';
+    fixture.nativeElement.querySelector(`input[name="game-theme"][value="${choice}"]`).click();
+    fixture.detectChanges();
+    expect(app.theme()).toBe(choice);
+    expect(fixture.nativeElement.getAttribute('data-game-theme')).toBe(choice);
+  });
 
   it('stages and confirms the selected hull, including a one-cell submarine, and resets both board and editor', () => {
     const app = mount();

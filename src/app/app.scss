@@ -163,22 +163,33 @@
     border-radius:22px;
   }
   .menu-brand { align-items:center; text-align:center; gap:6px; }
-  .harbor-art { min-height:0; height:clamp(116px,27dvh,200px); object-position:center 55%; }
+  .harbor-art { min-height:0; height:clamp(112px,24dvh,200px); object-position:center 55%; }
   .menu-btn { min-height:68px; padding:10px 12px; column-gap:10px; }
 }
+@media (max-width:420px) {
+  .menu { padding-top:max(12px,var(--safe-top)); padding-bottom:max(12px,var(--safe-bottom)); }
+  .menu-body { gap:12px; padding:16px; }
+  .menu-brand { gap:4px; }
+  .menu-emblem { width:28px; height:28px; }
+  .menu-title { font-size:clamp(31px,9vw,38px); }
+  .menu-buttons { gap:9px; }
+  .harbor-art { height:clamp(105px,23dvh,166px); }
+}
 @media (max-width:350px) {
-  .menu-body { padding:16px 14px; }
+  .menu-body { padding:14px 12px; }
   .menu-btn-label { font-size:15px; }
 }
 @media (orientation:landscape) and (max-height:520px) and (min-width:560px) {
+  .menu { padding-top:max(8px,var(--safe-top)); padding-bottom:max(8px,var(--safe-bottom)); }
   .menu-body {
     grid-template-areas:'brand art' 'buttons art';
     grid-template-columns:minmax(0,1fr) minmax(0,.8fr);
     max-width:840px;
-    gap:16px 22px;
-    padding:18px 22px;
+    gap:12px 22px;
+    padding:16px 22px;
   }
-  .menu-brand { align-items:flex-start; text-align:left; }
+  .menu-brand { align-items:flex-start; text-align:left; gap:4px; }
+  .menu-emblem { width:28px; height:28px; }
   .menu-title { font-size:36px; }
   .harbor-art { min-height:100%; height:auto; max-height:270px; }
   .menu-buttons { gap:8px; }

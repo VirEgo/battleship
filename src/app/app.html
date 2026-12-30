@@ -1,5 +1,8 @@
 @if (gameMode() === 'menu') {
   <div class="menu">
+    @if (theme() === 'new-year') {
+      <div class="snow-decoration" aria-hidden="true"></div>
+    }
     <div class="menu-body">
       <div class="menu-brand">
         <svg class="menu-emblem" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -8,7 +11,11 @@
         <h1 class="menu-title">Морской бой</h1>
         <p class="menu-sub">Стратегическая морская игра</p>
       </div>
-      <img class="harbor-art" src="harbor.webp" width="1200" height="800" alt="" aria-hidden="true" />
+      <img class="harbor-art"
+        [src]="theme() === 'new-year' ? 'harbor-winter.webp' : 'harbor.webp'"
+        [attr.srcset]="theme() === 'new-year' ? 'harbor-winter-480.webp 480w, harbor-winter.webp 1200w' : null"
+        sizes="(max-width:680px) calc(100vw - 72px), 480px"
+        width="1200" height="800" alt="" aria-hidden="true" />
       <div class="menu-buttons">
         <button type="button" class="menu-btn" (click)="startSinglePlayer()">
           <svg class="menu-btn-icon" aria-hidden="true" focusable="false" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -25,6 +32,21 @@
           <span class="menu-btn-label">Два игрока</span>
           <span class="menu-btn-desc">Онлайн мультиплеер</span>
         </button>
+        <fieldset class="theme-switch">
+          <legend>Тема оформления</legend>
+          <div class="theme-options">
+            <label class="theme-option">
+              <input type="radio" name="game-theme" value="classic"
+                [checked]="theme() === 'classic'" (click)="selectTheme('classic')" (change)="selectTheme('classic')" />
+              <span>Классическая</span>
+            </label>
+            <label class="theme-option">
+              <input type="radio" name="game-theme" value="new-year"
+                [checked]="theme() === 'new-year'" (click)="selectTheme('new-year')" (change)="selectTheme('new-year')" />
+              <span>Новогодняя</span>
+            </label>
+          </div>
+        </fieldset>
       </div>
     </div>
   </div>

@@ -8,10 +8,12 @@ import { LobbyComponent } from './components/lobby/lobby.component';
 import { MultiplayerGameComponent } from './components/multiplayer-game/multiplayer-game.component';
 import { GameService } from './services/game.service';
 import { MultiplayerService } from './services/multiplayer.service';
+import { GameTheme, initialGameTheme, saveGameTheme } from './models/game-theme';
 
 @Component({
   selector: 'app-root',
   standalone: true,
+  host: { '[attr.data-game-theme]': 'theme()' },
   imports: [
     CommonModule, FleetPlacementComponent, CombatBoardsComponent,
     ControlsComponent, StatusComponent, LobbyComponent, MultiplayerGameComponent,
@@ -20,6 +22,9 @@ import { MultiplayerService } from './services/multiplayer.service';
   styleUrl: './app.scss',
 })
 export class App implements OnInit {
+
+  private readonly activeTheme = signal<GameTheme>(initialGameTheme());
+  readonly theme = this.activeTheme.asReadonly();
 
   readonly gameMode = signal<'menu' | 'singleplayer' | 'multiplayer'>('menu');
 
@@ -50,6 +55,11 @@ export class App implements OnInit {
     if (room) url.searchParams.set('room', room);
     else url.searchParams.delete('room');
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url.href);
+  }
+
+  selectTheme(theme: GameTheme): void {
+    this.activeTheme.set(theme);
+    saveGameTheme(theme);
   }
 
   startSinglePlayer(): void {
