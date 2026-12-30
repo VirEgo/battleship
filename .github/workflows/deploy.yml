@@ -17,6 +17,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      FAMILY_GAMES_ORIGIN: ${{ vars.FAMILY_GAMES_ORIGIN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7.0.1
@@ -30,6 +32,7 @@ jobs:
           cache: 'npm'
 
       - name: Install dependencies
+        if: ${{ env.FAMILY_GAMES_ORIGIN == '' }}
         run: npm ci
 
       - name: Setup Pages
@@ -37,11 +40,13 @@ jobs:
         uses: actions/configure-pages@v6.0.0
 
       - name: Test client and server
+        if: ${{ env.FAMILY_GAMES_ORIGIN == '' }}
         run: |
           npm test
           npm run test:server
 
       - name: Build
+        if: ${{ env.FAMILY_GAMES_ORIGIN == '' }}
         env:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
           BATTLESHIP_WS_URL: ${{ vars.BATTLESHIP_WS_URL }}
@@ -52,6 +57,13 @@ jobs:
           else
             npm run build -- --configuration production --base-href "${PAGES_BASE_PATH%/}/"
           fi
+
+      - name: Test and build legacy redirect
+        if: ${{ env.FAMILY_GAMES_ORIGIN != '' }}
+        run: |
+          node --test scripts/legacy-pages/legacy-routing.test.mjs
+          node scripts/legacy-pages/build-legacy-pages.mjs battleship dist/battleship/browser
+          node --input-type=module -e 'import assert from "node:assert/strict"; import { readdirSync } from "node:fs"; assert.deepEqual(readdirSync("dist/battleship/browser").sort(), ["404.html", "index.html"]);'
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5.0.1
