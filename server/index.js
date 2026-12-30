@@ -1,4 +1,5 @@
-const { WebSocket, WebSocketServer } = require('ws');
+const { WebSocket } = require('ws');
+const { createTransport, requestWindow } = require('./transport');
 const { randomUUID } = require('node:crypto');
 const { SHIP_CONFIGS, autoPlaceShips, validCoordinate, boardFromFleet, publicBoard, checkHit, allShipsSunk } = require('./game');
 
@@ -6,8 +7,13 @@ function send(ws, type, data = {}) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type, ...data }));
 }
 
-function createServer({ port = 3000, host, reconnectMs = 60_000 } = {}) {
-  const wss = new WebSocketServer({ port, host, maxPayload: 64 * 1024 });
+function createServer({
+  port = 3000, host = '0.0.0.0', reconnectMs = 60_000,
+  maxRooms = 250, lobbyWindowMs = 60_000, maxLobbyRequestsPerSocket = 30, maxLobbyRequests = 600,
+  ...transportOptions
+} = {}) {
+  const wss = createTransport({ port, host, ...transportOptions });
+  const allowLobbyRequest = requestWindow(maxLobbyRequests, lobbyWindowMs);
   const rooms = new Map();
   const players = new Map();
   const fleetHealth = SHIP_CONFIGS.reduce((a, ship) => a + ship.size, 0);
@@ -35,6 +41,7 @@ function createServer({ port = 3000, host, reconnectMs = 60_000 } = {}) {
   }
 
   wss.on('connection', ws => {
+    const allowSocketLobbyRequest = requestWindow(maxLobbyRequestsPerSocket, lobbyWindowMs);
     let playerId = randomUUID();
     let player = { ws, roomCode: null, resumeToken: randomUUID(), timer: null, expiresAt: 0 };
     players.set(playerId, player);
@@ -52,9 +59,15 @@ function createServer({ port = 3000, host, reconnectMs = 60_000 } = {}) {
       const role = room && roleOf(room, playerId);
       const other = role === 'host' ? 'guest' : 'host';
 
+      if (['create_room', 'join_room'].includes(msg.type) &&
+          (!allowSocketLobbyRequest() || !allowLobbyRequest())) {
+        return reject('Слишком много попыток. Попробуйте через минуту', 'rate_limited');
+      }
+
       switch (msg.type) {
         case 'create_room': {
           if (room) return reject('Сначала покиньте текущую комнату');
+          if (rooms.size >= maxRooms) return reject('Все комнаты заняты. Попробуйте позже', 'server_busy');
           let code;
           do { code = randomUUID().slice(0, 6).toUpperCase(); } while (rooms.has(code));
           rooms.set(code, { code, hostId: playerId, guestId: null, hostBoard: null, guestBoard: null,
@@ -169,6 +182,13 @@ function createServer({ port = 3000, host, reconnectMs = 60_000 } = {}) {
 
 if (require.main === module) {
   const port = Number(process.env.PORT ?? 3000);
-  createServer({ port }).on('listening', () => console.log('Multiplayer server listening on port ' + port));
+  const server = createServer({ port });
+  server.on('listening', () => console.log('Multiplayer server listening on port ' + port));
+  function stop() {
+    for (const client of server.clients) client.terminate();
+    server.close();
+  }
+  process.once('SIGTERM', stop);
+  process.once('SIGINT', stop);
 }
 module.exports = { createServer };

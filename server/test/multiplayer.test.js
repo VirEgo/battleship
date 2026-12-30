@@ -5,8 +5,8 @@ const WebSocket = require('ws');
 const { createServer } = require('../index');
 const { fleet } = require('../test-support/fleet');
 
-async function game(t, reconnectMs = 60_000) {
-  const server = createServer({ port:0, host:'127.0.0.1', reconnectMs });
+async function game(t, reconnectMs = 60_000, options = {}) {
+  const server = createServer({ port:0, host:'127.0.0.1', reconnectMs, production:false, ...options });
   await once(server,'listening');
   t.after(() => new Promise(resolve => {
     for (const client of server.clients) client.terminate();
@@ -113,4 +113,34 @@ test('a later connection restoring the same seat replaces the earlier tab withou
   await guest.wait('opponent_reconnected');
   newTab.send('place_ships'); guest.send('place_ships');
   assert.equal((await guest.wait('game_start')).currentTurn,hostSession.playerId);
+});
+
+
+test('full room capacity is reported and becomes available after leaving a room', async t => {
+  const {host,guest,peer} = await game(t,60_000,{maxRooms:1});
+  const visitor = peer(); await visitor.wait('connected');
+  visitor.send('create_room'); assert.equal((await visitor.wait('error')).code,'server_busy');
+  host.send('leave_room'); await guest.wait('opponent_left');
+  visitor.send('create_room'); assert.ok((await visitor.wait('room_created')).code);
+});
+
+test('lobby request limit does not block the current game or restoring its session', async t => {
+  const {host,guest,hostSession,code,peer} = await game(t,60_000,{maxLobbyRequests:2,maxLobbyRequestsPerSocket:1});
+  const visitor = peer(); await visitor.wait('connected');
+  visitor.send('create_room'); assert.equal((await visitor.wait('error')).code,'rate_limited');
+  host.send('place_ships'); guest.send('place_ships');
+  assert.equal((await guest.wait('game_start')).currentTurn,hostSession.playerId);
+  host.close(); await guest.wait('opponent_disconnected');
+  visitor.send('reconnect',{code,oldPlayerId:hostSession.playerId,resumeToken:hostSession.resumeToken});
+  assert.equal((await visitor.wait('reconnected')).phase,'playing');
+  visitor.send('shoot',{row:0,col:0});
+  assert.equal((await visitor.wait('shot_result')).shotBy,hostSession.playerId);
+});
+
+test('per-socket lobby allowance is separate from the shared allowance', async t => {
+  const {host,guest,peer} = await game(t,60_000,{maxLobbyRequestsPerSocket:1});
+  host.send('leave_room'); await guest.wait('opponent_left');
+  host.send('create_room'); assert.equal((await host.wait('error')).code,'rate_limited');
+  const visitor = peer(); await visitor.wait('connected');
+  visitor.send('create_room'); assert.ok((await visitor.wait('room_created')).code);
 });
