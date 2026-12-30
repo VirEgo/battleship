@@ -1,0 +1,48 @@
+name: Evening Render Health Check
+
+on:
+  schedule:
+    - cron: '3-59/10 18-21 * * *'
+      timezone: Europe/Madrid
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/evening-health.yml']
+
+permissions: {}
+
+concurrency:
+  group: evening-render-health
+  cancel-in-progress: false
+
+jobs:
+  health:
+    # Never consume billed private-repository runner minutes.
+    if: github.repository == 'VirEgo/battleship' && github.event.repository.private == false
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    steps:
+      - name: Check public Render health endpoint
+        shell: bash
+        env:
+          HEALTH_URL: https://cozy-battleship.onrender.com/health
+        run: |
+          set -euo pipefail
+          # Guard against delayed scheduled runs outside the evening window.
+          hour=$(TZ=Europe/Madrid date +%H)
+          if [[ "$GITHUB_EVENT_NAME" == schedule && ( "$hour" -lt 18 || "$hour" -ge 22 ) ]]; then
+            echo "Outside evening window; not waking Render."
+            exit 0
+          fi
+          for attempt in 1 2 3; do
+            if body=$(curl --silent --show-error --fail --connect-timeout 10 --max-time 75 "$HEALTH_URL") &&
+               grep -Eq '"ok"[[:space:]]*:[[:space:]]*true' <<< "$body"; then
+              echo "Render health check OK."
+              exit 0
+            fi
+            if [[ "$attempt" -lt 3 ]]; then
+              sleep 5
+            fi
+          done
+          echo "::error::Render health endpoint did not become ready."
+          exit 1
