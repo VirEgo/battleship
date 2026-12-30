@@ -1,436 +1,174 @@
-const { WebSocketServer } = require('ws');
-const { v4: uuidv4 } = require('uuid');
+const { WebSocket, WebSocketServer } = require('ws');
+const { randomUUID } = require('node:crypto');
+const { SHIP_CONFIGS, autoPlaceShips, validCoordinate, boardFromFleet, publicBoard, checkHit, allShipsSunk } = require('./game');
 
-const PORT = process.env.PORT || 3000;
-const BOARD_SIZE = 10;
-const SHIP_CONFIGS = [
-  { type: 'battleship', size: 4 },
-  { type: 'cruiser', size: 3 },
-  { type: 'cruiser', size: 3 },
-  { type: 'destroyer', size: 2 },
-  { type: 'destroyer', size: 2 },
-  { type: 'destroyer', size: 2 },
-  { type: 'submarine', size: 1 },
-  { type: 'submarine', size: 1 },
-  { type: 'submarine', size: 1 },
-  { type: 'submarine', size: 1 },
-];
-
-const wss = new WebSocketServer({ port: PORT });
-
-const rooms = new Map();
-const players = new Map();
-
-function createRoom(hostId) {
-  const code = uuidv4().slice(0, 6).toUpperCase();
-  const room = {
-    code,
-    hostId,
-    guestId: null,
-    hostBoard: null,
-    guestBoard: null,
-    hostShots: new Set(),
-    guestShots: new Set(),
-    currentTurn: null,
-    phase: 'waiting',
-    hostHealth: SHIP_CONFIGS.reduce((a, c) => a + c.size, 0),
-    guestHealth: SHIP_CONFIGS.reduce((a, c) => a + c.size, 0),
-  };
-  rooms.set(code, room);
-  return room;
+function send(ws, type, data = {}) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type, ...data }));
 }
 
-function createEmptyBoard() {
-  const cells = [];
-  for (let r = 0; r < BOARD_SIZE; r++) {
-    cells[r] = [];
-    for (let c = 0; c < BOARD_SIZE; c++) {
-      cells[r][c] = { row: r, col: c, state: 'empty' };
+function createServer({ port = 3000, host, reconnectMs = 60_000 } = {}) {
+  const wss = new WebSocketServer({ port, host, maxPayload: 64 * 1024 });
+  const rooms = new Map();
+  const players = new Map();
+  const fleetHealth = SHIP_CONFIGS.reduce((a, ship) => a + ship.size, 0);
+
+  function roleOf(room, id) {
+    return room.hostId === id ? 'host' : room.guestId === id ? 'guest' : null;
+  }
+
+  function broadcast(room, type, data) {
+    for (const id of [room.hostId, room.guestId]) send(players.get(id)?.ws, type, data);
+  }
+
+  function closeRoom(room, departingId) {
+    rooms.delete(room.code);
+    for (const id of [room.hostId, room.guestId]) {
+      const member = players.get(id);
+      if (!member) continue;
+      clearTimeout(member.timer);
+      member.timer = null;
+      member.expiresAt = 0;
+      member.roomCode = null;
+      if (id !== departingId) send(member.ws, 'opponent_left');
+      if (!member.ws) players.delete(id);
     }
   }
-  return cells;
-}
 
-function canPlaceShip(cells, row, col, size, horizontal) {
-  for (let i = 0; i < size; i++) {
-    const r = horizontal ? row : row + i;
-    const c = horizontal ? col + i : col;
-    if (r < 0 || r >= BOARD_SIZE || c < 0 || c >= BOARD_SIZE) return false;
-    if (cells[r][c].state === 'ship') return false;
-    for (let dr = -1; dr <= 1; dr++) {
-      for (let dc = -1; dc <= 1; dc++) {
-        const nr = r + dr;
-        const nc = c + dc;
-        if (
-          nr >= 0 &&
-          nr < BOARD_SIZE &&
-          nc >= 0 &&
-          nc < BOARD_SIZE &&
-          cells[nr][nc].state === 'ship'
-        ) {
-          return false;
+  wss.on('connection', ws => {
+    let playerId = randomUUID();
+    let player = { ws, roomCode: null, resumeToken: randomUUID(), timer: null, expiresAt: 0 };
+    players.set(playerId, player);
+    send(ws, 'connected', { playerId, resumeToken: player.resumeToken });
+
+    function reject(message, code) { send(ws, 'error', { message, code }); }
+
+    ws.on('error', () => { /* The subsequent close event handles room cleanup. */ });
+    ws.on('message', raw => {
+      if (player.ws !== ws) return;
+      let msg;
+      try { msg = JSON.parse(raw); } catch { return; }
+      if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
+      const room = rooms.get(player.roomCode);
+      const role = room && roleOf(room, playerId);
+      const other = role === 'host' ? 'guest' : 'host';
+
+      switch (msg.type) {
+        case 'create_room': {
+          if (room) return reject('Сначала покиньте текущую комнату');
+          let code;
+          do { code = randomUUID().slice(0, 6).toUpperCase(); } while (rooms.has(code));
+          rooms.set(code, { code, hostId: playerId, guestId: null, hostBoard: null, guestBoard: null,
+            hostShotCount: 0, guestShotCount: 0, currentTurn: null, winner: null, phase: 'waiting', hostHealth: fleetHealth, guestHealth: fleetHealth });
+          player.roomCode = code;
+          return send(ws, 'room_created', { code });
         }
-      }
-    }
-  }
-  return true;
-}
+        case 'join_room': {
+          if (room) return reject('Сначала покиньте текущую комнату');
+          const target = typeof msg.code === 'string' && rooms.get(msg.code.trim().toUpperCase());
+          if (!target) return reject('Комната не найдена');
+          if (target.phase !== 'waiting' || target.guestId) return reject('Комната уже заполнена');
+          target.guestId = playerId;
+          target.phase = 'placement';
+          player.roomCode = target.code;
+          send(ws, 'room_joined', { code: target.code, role: 'guest', opponentConnected: Boolean(players.get(target.hostId)?.ws) });
+          return send(players.get(target.hostId)?.ws, 'opponent_joined', { code: target.code });
+        }
+        case 'reconnect': {
+          const target = typeof msg.code === 'string' && rooms.get(msg.code.trim().toUpperCase());
+          const old = players.get(msg.oldPlayerId);
+          const resumedRole = target && roleOf(target, msg.oldPlayerId);
+          if (room || !old || !resumedRole || old.roomCode !== target.code ||
+              typeof msg.resumeToken !== 'string' || old.resumeToken !== msg.resumeToken ||
+              (old.expiresAt && old.expiresAt <= Date.now())) return reject('Не удалось восстановить комнату', 'resume_rejected');
 
-function placeShip(cells, row, col, size, horizontal, shipId) {
-  const positions = [];
-  for (let i = 0; i < size; i++) {
-    const r = horizontal ? row : row + i;
-    const c = horizontal ? col + i : col;
-    cells[r][c] = { row: r, col: c, state: 'ship', shipId };
-    positions.push({ row: r, col: c });
-  }
-  return positions;
-}
-
-function autoPlaceShips() {
-  const cells = createEmptyBoard();
-  const ships = [];
-
-  SHIP_CONFIGS.forEach((config, index) => {
-    let placed = false;
-    let attempts = 0;
-    while (!placed && attempts < 1000) {
-      const isHorizontal = Math.random() > 0.5;
-      const row = Math.floor(Math.random() * BOARD_SIZE);
-      const col = Math.floor(Math.random() * BOARD_SIZE);
-      if (canPlaceShip(cells, row, col, config.size, isHorizontal)) {
-        const positions = placeShip(cells, row, col, config.size, isHorizontal, index);
-        ships.push({
-          id: index,
-          type: config.type,
-          size: config.size,
-          positions,
-          hits: 0,
-          isSunk: false,
-          isHorizontal,
-        });
-        placed = true;
-      }
-      attempts++;
-    }
-  });
-
-  return { cells, ships };
-}
-
-function checkHit(board, row, col) {
-  const cell = board.cells[row][col];
-  if (cell.state === 'ship') {
-    const ship = board.ships.find((s) => s.id === cell.shipId);
-    if (ship) {
-      ship.hits++;
-      cell.state = 'hit';
-      if (ship.hits === ship.size) {
-        ship.isSunk = true;
-        ship.positions.forEach((p) => {
-          board.cells[p.row][p.col].state = 'sunk';
-        });
-        const adjacentMisses = markAdjacentMisses(board, ship);
-        return { hit: true, sunk: true, shipType: ship.type, sunkPositions: ship.positions, adjacentMisses };
-      }
-      return { hit: true, sunk: false };
-    }
-  }
-  cell.state = 'miss';
-  return { hit: false, sunk: false };
-}
-
-function markAdjacentMisses(board, ship) {
-  const adjacent = [];
-  const directions = [
-    { dr: -1, dc: -1 }, { dr: -1, dc: 0 }, { dr: -1, dc: 1 },
-    { dr: 0, dc: -1 },                     { dr: 0, dc: 1 },
-    { dr: 1, dc: -1 },  { dr: 1, dc: 0 },  { dr: 1, dc: 1 },
-  ];
-  ship.positions.forEach((pos) => {
-    directions.forEach(({ dr, dc }) => {
-      const r = pos.row + dr;
-      const c = pos.col + dc;
-      if (r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board.cells[r][c].state === 'empty') {
-        board.cells[r][c].state = 'miss';
-        adjacent.push({ row: r, col: c });
+          // Preserve the seat ID used by turns and shot events; handle overlapping sockets on reload.
+          clearTimeout(old.timer);
+          old.timer = null;
+          old.expiresAt = 0;
+          const previousSocket = old.ws;
+          players.delete(playerId);
+          playerId = msg.oldPlayerId;
+          player = old;
+          player.ws = ws;
+          if (previousSocket && previousSocket !== ws) previousSocket.close(4001, 'Session resumed elsewhere');
+          const otherRole = resumedRole === 'host' ? 'guest' : 'host';
+          const mine = target[resumedRole + 'Board'];
+          send(ws, 'reconnected', {
+            code: target.code, role: resumedRole, playerId, resumeToken: player.resumeToken, phase: target.phase,
+            myBoard: mine?.cells ?? null, myShips: mine?.ships ?? null,
+            enemyBoard: publicBoard(target[otherRole + 'Board']), winner: target.winner,
+            currentTurn: target.currentTurn, hostHealth: target.hostHealth, guestHealth: target.guestHealth,
+            myShotCount: target[resumedRole + 'ShotCount'], enemyShotCount: target[otherRole + 'ShotCount'],
+            opponentConnected: Boolean(players.get(target[otherRole + 'Id'])?.ws)
+          });
+          return send(players.get(target[otherRole + 'Id'])?.ws, 'opponent_reconnected');
+        }
+        case 'place_ships': {
+          if (!role || room.phase !== 'placement') return;
+          let fleet = room[role + 'Board'];
+          if (!fleet) {
+            fleet = msg.ships === undefined && msg.board === undefined ? autoPlaceShips() : boardFromFleet(msg.ships);
+            if (!fleet) return reject('Проверьте расстановку кораблей');
+            room[role + 'Board'] = fleet;
+          }
+          send(ws, 'ships_placed', { board: fleet.cells, ships: fleet.ships });
+          if (room.hostBoard && room.guestBoard) {
+            room.phase = 'playing';
+            room.currentTurn = room.hostId;
+            broadcast(room, 'game_start', { currentTurn: room.currentTurn });
+          }
+          return;
+        }
+        case 'shoot': {
+          if (!role || room.phase !== 'playing') return;
+          if (room.currentTurn !== playerId) return reject('Не ваш ход');
+          if (!players.get(room[other + 'Id'])?.ws) return reject('Дождитесь переподключения соперника');
+          const { row, col } = msg;
+          if (!validCoordinate(row) || !validCoordinate(col)) return reject('Некорректная клетка');
+          const target = room[other + 'Board'];
+          if (!['empty', 'ship'].includes(target.cells[row][col].state)) return reject('Уже стреляли сюда');
+          const result = checkHit(target, row, col);
+          room[role + 'ShotCount']++;
+          if (result.hit) room[other + 'Health']--;
+          broadcast(room, 'shot_result', { row, col, result, shotBy: playerId });
+          if (allShipsSunk(target)) {
+            room.phase = 'finished';
+            room.winner = role;
+            return broadcast(room, 'game_over', { winner: role });
+          }
+          if (!result.hit) room.currentTurn = room[other + 'Id'];
+          return broadcast(room, 'turn_change', { currentTurn: room.currentTurn });
+        }
+        case 'leave_room':
+          if (role) closeRoom(room, playerId);
+          return;
       }
     });
-  });
-  return adjacent;
-}
 
-function allShipsSunk(board) {
-  return board.ships.every((s) => s.isSunk);
-}
-
-function send(ws, type, data) {
-  if (ws.readyState === 1) {
-    ws.send(JSON.stringify({ type, ...data }));
-  }
-}
-
-function broadcastToRoom(roomCode, type, data, excludeId = null) {
-  const room = rooms.get(roomCode);
-  if (!room) return;
-  [room.hostId, room.guestId].forEach((id) => {
-    if (id && id !== excludeId) {
-      const p = players.get(id);
-      if (p && p.ws.readyState === 1) {
-        send(p.ws, type, data);
-      }
-    }
-  });
-}
-
-wss.on('connection', (ws) => {
-  const playerId = uuidv4();
-  players.set(playerId, { ws, roomCode: null });
-
-  send(ws, 'connected', { playerId });
-
-  ws.on('message', (raw) => {
-    let msg;
-    try {
-      msg = JSON.parse(raw);
-    } catch {
-      return;
-    }
-
-    switch (msg.type) {
-      case 'create_room': {
-        const room = createRoom(playerId);
-        players.get(playerId).roomCode = room.code;
-        send(ws, 'room_created', { code: room.code });
-        break;
-      }
-
-      case 'join_room': {
-        const code = (msg.code || '').toUpperCase();
-        const room = rooms.get(code);
-        if (!room) {
-          send(ws, 'error', { message: 'Комната не найдена' });
-          return;
-        }
-        if (room.guestId) {
-          send(ws, 'error', { message: 'Комната уже заполнена' });
-          return;
-        }
-        if (room.hostId === playerId) {
-          send(ws, 'error', { message: 'Нельзя войти в свою комнату' });
-          return;
-        }
-
-        room.guestId = playerId;
-        players.get(playerId).roomCode = code;
-        room.phase = 'placement';
-
-        send(ws, 'room_joined', { code, role: 'guest' });
-        const host = players.get(room.hostId);
-        if (host) send(host.ws, 'opponent_joined', { code });
-        break;
-      }
-
-      case 'reconnect': {
-        const code = (msg.code || '').toUpperCase();
-        const room = rooms.get(code);
-        if (!room) {
-          send(ws, 'error', { message: 'Комната не найдена' });
-          return;
-        }
-
-        let role = null;
-        if (room.hostId === msg.oldPlayerId) {
-          room.hostId = playerId;
-          role = 'host';
-        } else if (room.guestId === msg.oldPlayerId) {
-          room.guestId = playerId;
-          role = 'guest';
-        }
-
-        if (!role) {
-          send(ws, 'error', { message: 'Игрок не найден в этой комнате' });
-          return;
-        }
-
-        players.get(playerId).roomCode = code;
-
-        const myBoard = role === 'host' ? room.hostBoard : room.guestBoard;
-        const enemyBoard = role === 'host' ? room.guestBoard : room.hostBoard;
-
-        send(ws, 'reconnected', {
-          code,
-          role,
-          playerId,
-          phase: room.phase,
-          myBoard: myBoard ? myBoard.cells : null,
-          myShips: myBoard ? myBoard.ships : null,
-          currentTurn: room.currentTurn,
-          hostHealth: room.hostHealth,
-          guestHealth: room.guestHealth,
-        });
-
-        const otherId = role === 'host' ? room.guestId : room.hostId;
-        if (otherId) {
-          const other = players.get(otherId);
-          if (other) {
-            send(other.ws, 'opponent_reconnected', {});
-          }
-        }
-        break;
-      }
-
-      case 'place_ships': {
-        const player = players.get(playerId);
-        if (!player || !player.roomCode) return;
-        const room = rooms.get(player.roomCode);
-        if (!room || room.phase !== 'placement') return;
-
-        const isHost = room.hostId === playerId;
-        const board = autoPlaceShips();
-
-        if (isHost) {
-          room.hostBoard = board;
-        } else {
-          room.guestBoard = board;
-        }
-
-        send(ws, 'ships_placed', {
-          board: board.cells,
-          ships: board.ships,
-        });
-
-        const bothPlaced = room.hostBoard && room.guestBoard;
-        if (bothPlaced) {
-          room.phase = 'playing';
-          room.currentTurn = room.hostId;
-
-          broadcastToRoom(player.roomCode, 'game_start', {
-            currentTurn: room.currentTurn,
-          });
-        }
-        break;
-      }
-
-      case 'shoot': {
-        const player = players.get(playerId);
-        if (!player || !player.roomCode) return;
-        const room = rooms.get(player.roomCode);
-        if (!room || room.phase !== 'playing') return;
-        if (room.currentTurn !== playerId) {
-          send(ws, 'error', { message: 'Не ваш ход' });
-          return;
-        }
-
-        const { row, col } = msg;
-        if (row < 0 || row >= BOARD_SIZE || col < 0 || col >= BOARD_SIZE) return;
-
-        const isHost = room.hostId === playerId;
-        const targetBoard = isHost ? room.guestBoard : room.hostBoard;
-        const shots = isHost ? room.hostShots : room.guestShots;
-        const shotKey = `${row},${col}`;
-
-        if (shots.has(shotKey)) {
-          send(ws, 'error', { message: 'Уже стреляли сюда' });
-          return;
-        }
-        shots.add(shotKey);
-
-        const result = checkHit(targetBoard, row, col);
-
-        if (isHost) {
-          room.guestHealth += result.hit ? -1 : 0;
-        } else {
-          room.hostHealth += result.hit ? -1 : 0;
-        }
-
-        const gameOver = allShipsSunk(targetBoard);
-        if (gameOver) {
-          room.phase = 'finished';
-          const winner = isHost ? 'host' : 'guest';
-          broadcastToRoom(player.roomCode, 'shot_result', {
-            row,
-            col,
-            result,
-            shotBy: playerId,
-          });
-          broadcastToRoom(player.roomCode, 'game_over', { winner });
-          return;
-        }
-
-        if (result.sunk) {
-          const ship = targetBoard.ships.find(
-            (s) => s.isSunk && s.positions.some((p) => p.row === row && p.col === col),
-          );
-          if (ship) {
-            ship.positions.forEach((p) => {
-              targetBoard.cells[p.row][p.col].state = 'sunk';
-            });
-          }
-        }
-
-        broadcastToRoom(player.roomCode, 'shot_result', {
-          row,
-          col,
-          result,
-          shotBy: playerId,
-        });
-
-        if (result.hit) {
-          send(ws, 'turn_change', { currentTurn: playerId });
-        } else {
-          room.currentTurn = isHost ? room.guestId : room.hostId;
-          broadcastToRoom(player.roomCode, 'turn_change', {
-            currentTurn: room.currentTurn,
-          });
-        }
-
-        break;
-      }
-
-      case 'leave_room': {
-        const player = players.get(playerId);
-        if (!player || !player.roomCode) return;
-        const room = rooms.get(player.roomCode);
-        if (!room) return;
-
-        const isHost = room.hostId === playerId;
-        const otherId = isHost ? room.guestId : room.hostId;
-
-        if (otherId) {
-          const other = players.get(otherId);
-          if (other) {
-            other.roomCode = null;
-            send(other.ws, 'opponent_left', {});
-          }
-        }
-
-        rooms.delete(player.roomCode);
-        player.roomCode = null;
-        break;
-      }
-    }
-  });
-
-  ws.on('close', () => {
-    const player = players.get(playerId);
-    if (player && player.roomCode) {
+    ws.on('close', () => {
+      if (player.ws !== ws) return;
+      player.ws = null;
       const room = rooms.get(player.roomCode);
-      if (room) {
-        const isHost = room.hostId === playerId;
-        const otherId = isHost ? room.guestId : room.hostId;
-        if (otherId) {
-          const other = players.get(otherId);
-          if (other) {
-            other.roomCode = null;
-            send(other.ws, 'opponent_left', {});
-          }
-        }
-        rooms.delete(player.roomCode);
-      }
-    }
-    players.delete(playerId);
+      if (!room) { players.delete(playerId); return; }
+      const otherId = room.hostId === playerId ? room.guestId : room.hostId;
+      send(players.get(otherId)?.ws, 'opponent_disconnected');
+      player.expiresAt = Date.now() + reconnectMs;
+      player.timer = setTimeout(() => {
+        if (!player.ws && rooms.get(room.code) === room) closeRoom(room, playerId);
+      }, reconnectMs);
+      player.timer.unref();
+    });
   });
-});
+  wss.on('close', () => {
+    for (const player of players.values()) clearTimeout(player.timer);
+    players.clear();
+    rooms.clear();
+  });
+  return wss;
+}
 
-console.log(`Multiplayer server running on ws://localhost:${PORT}`);
+if (require.main === module) {
+  const port = Number(process.env.PORT ?? 3000);
+  createServer({ port }).on('listening', () => console.log('Multiplayer server listening on port ' + port));
+}
+module.exports = { createServer };

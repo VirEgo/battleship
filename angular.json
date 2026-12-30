@@ -3,6 +3,9 @@
   "version": 1,
   "cli": {
     "packageManager": "npm",
+    "cache": {
+      "path": "node_modules/.cache/angular"
+    },
     "analytics": "9fa6b2f9-7bca-4e0f-8522-349030cae367"
   },
   "newProjectRoot": "projects",
@@ -60,6 +63,15 @@
           },
           "configurations": {
             "production": {
+              "fileReplacements": [
+                {
+                  "replace": "src/environments/environment.ts",
+                  "with": "src/environments/environment.prod.ts"
+                }
+              ],
+              "optimization": {
+                "fonts": false
+              },
               "budgets": [
                 {
                   "type": "initial",

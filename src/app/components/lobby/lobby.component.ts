@@ -1,4 +1,4 @@
-import { Component, Output, EventEmitter, signal } from '@angular/core';
+import { Component, Output, EventEmitter, signal, computed, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MultiplayerService } from '../../services/multiplayer.service';
@@ -16,7 +16,7 @@ import { MultiplayerService } from '../../services/multiplayer.service';
           </svg>
           <h2 class="lobby-title">Мультиплеер</h2>
         </div>
-        <button class="btn-close" (click)="onBack.emit()">
+        <button class="btn-close" aria-label="В меню" (click)="onBack.emit()">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <line x1="18" y1="6" x2="6" y2="18"/>
             <line x1="6" y1="6" x2="18" y2="18"/>
@@ -49,14 +49,18 @@ import { MultiplayerService } from '../../services/multiplayer.service';
                 class="input"
                 type="text"
                 placeholder="Код комнаты"
+                aria-label="Код комнаты"
+                autocapitalize="characters"
+                autocomplete="off"
+                spellcheck="false"
                 [ngModel]="joinCode()"
-                (ngModelChange)="joinCode.set($event)"
+                (ngModelChange)="setJoinCode($event)"
                 maxlength="6"
                 (keyup.enter)="joinRoom()"
               />
               <button
                 class="btn-secondary"
-                [disabled]="!joinCode()"
+                [disabled]="!validCode()"
                 (click)="joinRoom()"
               >
                 Войти
@@ -75,12 +79,15 @@ import { MultiplayerService } from '../../services/multiplayer.service';
             <span class="code-card-value">{{ mpService.roomCode() }}</span>
           </div>
           <div class="share-row">
-            <input class="input mono" [value]="getShareUrl()" readonly />
-            <button class="btn-secondary small" (click)="copyCode()">
+            <input #invite class="input mono" aria-label="Ссылка на комнату" [value]="getShareUrl()" readonly (click)="invite.select()" />
+            <button class="btn-secondary small" (click)="copyCode(invite)">
               {{ copied() ? 'Скопировано' : 'Копировать' }}
             </button>
           </div>
-          <p class="hint">Отправьте ссылку другу для подключения</p>
+          @if (canShare) {
+            <button type="button" class="btn-primary invite-share" (click)="shareInvite()">Поделиться ссылкой</button>
+          }
+          <p class="hint" aria-live="polite">{{ copyHint() || 'Отправьте ссылку другу для подключения' }}</p>
         </div>
       }
 
@@ -89,7 +96,7 @@ import { MultiplayerService } from '../../services/multiplayer.service';
       }
 
       @if (mpService.message()) {
-        <div class="message">{{ mpService.message() }}</div>
+        <div class="message" role="status">{{ mpService.message() }}</div>
       }
     </div>
   `,
@@ -157,8 +164,9 @@ import { MultiplayerService } from '../../services/multiplayer.service';
       display: flex;
       align-items: center;
       justify-content: center;
-      width: 34px;
-      height: 34px;
+      width: 44px;
+      height: 44px;
+      flex-shrink: 0;
       border: 1px solid var(--border);
       background: transparent;
       color: var(--text-secondary);
@@ -231,7 +239,7 @@ import { MultiplayerService } from '../../services/multiplayer.service';
     }
 
     .btn-secondary.small {
-      min-height: 36px;
+      min-height: 44px;
       padding: 6px 14px;
       font-size: 12px;
     }
@@ -257,13 +265,16 @@ import { MultiplayerService } from '../../services/multiplayer.service';
     }
 
     .input {
+      min-width: 0;
+      width: 100%;
+      user-select: text;
       flex: 1;
       padding: 10px 14px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--text);
       border-radius: var(--radius-sm);
-      font-size: 14px;
+      font-size: 16px;
       min-height: 46px;
       transition: border-color 0.2s;
     }
@@ -280,7 +291,7 @@ import { MultiplayerService } from '../../services/multiplayer.service';
     .input.mono {
       font-family: 'Inter', monospace;
       letter-spacing: 1px;
-      font-size: 12px;
+      font-size: 16px;
     }
 
     .waiting-screen {
@@ -356,57 +367,101 @@ import { MultiplayerService } from '../../services/multiplayer.service';
       color: var(--text-secondary);
       font-size: 13px;
       text-align: center;
+      overflow-wrap: anywhere;
+    }
+
+    .invite-share {
+      width: 100%;
+    }
+
+    @media (max-width: 420px) {
+      .lobby { padding: 16px; gap: 14px; }
+      .join-group, .share-row { flex-direction: column; }
+      .waiting-screen { padding-block: 4px; gap: 12px; }
+      .code-card { width: 100%; padding: 12px; }
+    }
+
+    @media (max-height: 540px) and (orientation: landscape) {
+      .lobby { gap: 12px; padding: 14px; }
+      .waiting-screen { gap: 8px; padding-block: 0; }
     }
   `]
 })
-export class LobbyComponent {
+export class LobbyComponent implements OnDestroy {
   @Output() onBack = new EventEmitter<void>();
 
   joinCode = signal('');
   copied = signal(false);
+  readonly copyHint = signal('');
+  readonly validCode = computed(() => /^[A-Z0-9]{6}$/.test(this.joinCode().trim().toUpperCase()));
+  readonly canShare = typeof navigator.share === 'function';
+  private copyTimer?: ReturnType<typeof setTimeout>;
+  private destroyed = false;
 
   constructor(public mpService: MultiplayerService) {}
+
+  setJoinCode(value: string): void {
+    this.joinCode.set(value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6));
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    if (this.copyTimer !== undefined) clearTimeout(this.copyTimer);
+  }
 
   async createRoom(): Promise<void> {
     try {
       await this.mpService.connect();
-      this.mpService.createRoom();
-      const checkCode = setInterval(() => {
-        const code = this.mpService.roomCode();
-        if (code) {
-          clearInterval(checkCode);
-          window.history.pushState({}, '', `/game/${code}`);
-        }
-      }, 100);
-    } catch {
-      this.mpService['state'].update(s => ({ ...s, message: 'Не удалось подключиться к серверу' }));
-    }
+      if (!this.destroyed) this.mpService.createRoom();
+    } catch { /* The service displays connection errors. */ }
   }
 
   async joinRoom(): Promise<void> {
-    if (!this.joinCode()) return;
+    const code = this.joinCode().trim().toUpperCase();
+    if (!this.validCode()) return;
     try {
-      await this.mpService.connect();
-      this.mpService.joinRoom(this.joinCode());
-      window.history.pushState({}, '', `/game/${this.joinCode()}`);
+      await this.mpService.connect(code);
+      if (!this.destroyed && !this.mpService.roomCode()) this.mpService.joinRoom(code);
+    } catch { /* The service displays connection errors. */ }
+  }
+
+  async copyCode(input?: HTMLInputElement): Promise<void> {
+    const url = this.getShareUrl();
+    if (!url) return;
+    if (this.copyTimer !== undefined) clearTimeout(this.copyTimer);
+    this.copied.set(false);
+    this.copyHint.set('');
+    try {
+      if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(url);
+      if (this.destroyed) return;
+      this.copied.set(true);
+      this.copyTimer = setTimeout(() => this.copied.set(false), 2000);
     } catch {
-      this.mpService['state'].update(s => ({ ...s, message: 'Не удалось подключиться к серверу' }));
+      if (this.destroyed) return;
+      input?.focus();
+      input?.select();
+      this.copyHint.set('Ссылка выделена. Скопируйте её вручную.');
     }
   }
 
-  copyCode(): void {
-    const code = this.mpService.roomCode();
-    if (code) {
-      const url = `${window.location.origin}/game/${code}`;
-      navigator.clipboard.writeText(url).then(() => {
-        this.copied.set(true);
-        setTimeout(() => this.copied.set(false), 2000);
-      });
+  async shareInvite(): Promise<void> {
+    try {
+      await navigator.share({ title: 'Морской бой', url: this.getShareUrl() });
+    } catch (error) {
+      if (!this.destroyed && (error as Error)?.name !== 'AbortError') {
+        this.copyHint.set('Не удалось открыть меню. Используйте кнопку «Копировать».');
+      }
     }
   }
 
   getShareUrl(): string {
     const code = this.mpService.roomCode();
-    return code ? `${window.location.origin}/game/${code}` : '';
+    if (!code) return '';
+    const url = new URL(document.baseURI);
+    url.search = '';
+    url.hash = '';
+    url.searchParams.set('room', code);
+    return url.href;
   }
 }

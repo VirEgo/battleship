@@ -2,33 +2,46 @@ import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Cell } from '../../models/cell.model';
 
+import { BOARD_COLUMNS } from '../../models/board.model';
+
+const STATE_LABELS: Record<Cell['state'], string> = {
+  empty: 'без отметки', ship: 'корабль', miss: 'промах', hit: 'попадание', sunk: 'корабль потоплен',
+};
+
 @Component({
   selector: 'app-cell',
   standalone: true,
   imports: [CommonModule],
   template: `
-    <div
+    <button
+      type="button"
       class="cell"
+      [disabled]="!clickable"
+      [attr.tabindex]="clickable ? gridTabIndex : -1"
+      [attr.aria-label]="accessibleLabel"
       [class.ship]="cell.state === 'ship'"
       [class.miss]="cell.state === 'miss'"
       [class.hit]="cell.state === 'hit'"
       [class.sunk]="cell.state === 'sunk'"
       [class.clickable]="clickable"
       [class.preview]="preview"
+      [class.blocked-preview]="preview && invalidPreview"
       (click)="onClick()"
       (mouseenter)="onHover()"
       (mouseleave)="onLeave()"
+      (focus)="onHover()"
+      (blur)="onLeave()"
     >
       @if (cell.state === 'miss') {
-        <div class="marker miss-marker"></div>
+        <span class="marker miss-marker"></span>
       }
       @if (cell.state === 'hit') {
-        <div class="marker hit-marker"></div>
+        <span class="marker hit-marker"></span>
       }
       @if (cell.state === 'sunk') {
-        <div class="marker sunk-marker"></div>
+        <span class="marker sunk-marker"></span>
       }
-    </div>
+    </button>
   `,
   styles: [`
     :host {
@@ -36,8 +49,11 @@ import { Cell } from '../../models/cell.model';
     }
 
     .cell {
-      width: clamp(30px, calc((100vw - 320px) / 24), 48px);
-      height: clamp(30px, calc((100vw - 320px) / 24), 48px);
+      appearance: none;
+      padding: 0;
+      border-radius: 0;
+      width: var(--board-cell-size, clamp(30px, calc((100vw - 320px) / 24), 48px));
+      height: var(--board-cell-size, clamp(30px, calc((100vw - 320px) / 24), 48px));
       border: 1px solid rgba(212, 196, 168, 0.3);
       display: flex;
       align-items: center;
@@ -73,6 +89,12 @@ import { Cell } from '../../models/cell.model';
       pointer-events: none;
     }
 
+    .cell:focus-visible {
+      outline: 3px solid #164873;
+      outline-offset: -3px;
+      z-index: 1;
+    }
+
     .cell.clickable {
       cursor: pointer;
     }
@@ -87,6 +109,8 @@ import { Cell } from '../../models/cell.model';
       border-color: rgba(42, 157, 143, 0.5);
     }
 
+    .cell.preview { box-shadow: inset 0 0 0 2px #56c5a5; }
+    .cell.blocked-preview { box-shadow: inset 0 0 0 2px #ed846b; background-image: repeating-linear-gradient(45deg, transparent 0 5px, #b3493b80 5px 8px); }
     .marker {
       width: 10px;
       height: 10px;
@@ -133,8 +157,8 @@ import { Cell } from '../../models/cell.model';
 
     @media (max-width: 800px) {
       .cell {
-        width: clamp(28px, calc((100vw - 24px) / 12), 44px);
-        height: clamp(28px, calc((100vw - 24px) / 12), 44px);
+        width: var(--board-cell-size, clamp(28px, calc((100vw - 24px) / 12), 44px));
+        height: var(--board-cell-size, clamp(28px, calc((100vw - 24px) / 12), 44px));
       }
 
       .hit-marker { width: 10px; height: 10px; }
@@ -146,9 +170,15 @@ export class CellComponent {
   @Input() cell!: Cell;
   @Input() clickable = false;
   @Input() preview = false;
+  @Input() gridTabIndex = 0;
+  @Input() invalidPreview = false;
   @Output() cellClick = new EventEmitter<Cell>();
   @Output() cellHover = new EventEmitter<Cell>();
   @Output() cellLeave = new EventEmitter<Cell>();
+
+  get accessibleLabel(): string {
+    return `${BOARD_COLUMNS[this.cell.col]}${this.cell.row + 1}: ${STATE_LABELS[this.cell.state]}`;
+  }
 
   onClick(): void {
     if (this.clickable) {

@@ -8,7 +8,7 @@ describe('BoardComponent', () => {
   let fixture: ComponentFixture<BoardComponent>;
 
   function createBoard(): Board {
-    const cells = [];
+    const cells: Board['cells'] = [];
     for (let r = 0; r < BOARD_SIZE; r++) {
       cells[r] = [];
       for (let c = 0; c < BOARD_SIZE; c++) {
@@ -80,9 +80,12 @@ describe('BoardComponent', () => {
   it('should hide ship for enemy board', () => {
     const board = createBoard();
     board.cells[2][3] = { row: 2, col: 3, state: 'ship' };
-    create(board, '', false, true);
+    board.cells[2][3].shipId = 2;
+    create(board, '', true, true);
     const cell = component.getCell(2, 3);
-    expect(cell.state).toBe('empty');
+    expect(cell).toEqual({ row: 2, col: 3, state: 'empty' });
+    const enemyButtons = fixture.nativeElement.querySelectorAll('button.cell');
+    expect(enemyButtons[23].getAttribute('aria-label')).toBe('Г3: без отметки');
   });
 
   it('should show hit for enemy board', () => {

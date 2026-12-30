@@ -2,7 +2,7 @@ import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { CellComponent } from '../cell/cell.component';
 import { Cell } from '../../models/cell.model';
-import { Board, BOARD_SIZE } from '../../models/board.model';
+import { Board, BOARD_COLUMNS, BOARD_SIZE } from '../../models/board.model';
 
 @Component({
   selector: 'app-board',
@@ -11,7 +11,7 @@ import { Board, BOARD_SIZE } from '../../models/board.model';
   template: `
     <div class="board-container">
       <div class="board-label">{{ label }}</div>
-      <div class="board">
+      <div class="board" (keydown)="onBoardKey($event)" (focusin)="onFocusCell($event)">
         <div class="header-row">
           <div class="corner"></div>
           @for (col of columns; track col; let ci = $index) {
@@ -23,9 +23,12 @@ import { Board, BOARD_SIZE } from '../../models/board.model';
             <div class="row-header">{{ row }}</div>
             @for (col of columns; track col; let ci = $index) {
               <app-cell
+                [attr.data-row]="ri" [attr.data-col]="ci"
+                [gridTabIndex]="ri === activeRow && ci === activeCol ? 0 : -1"
                 [cell]="getCell(ri, ci)"
                 [clickable]="clickable"
                 [preview]="getPreview(ri, ci)"
+                [invalidPreview]="invalidPreview"
                 (cellClick)="onCellClick($event)"
                 (cellHover)="onCellHover($event)"
                 (cellLeave)="onCellLeave($event)"
@@ -76,8 +79,8 @@ import { Board, BOARD_SIZE } from '../../models/board.model';
     }
 
     .corner, .header-cell, .row-header {
-      width: clamp(30px, calc((100vw - 320px) / 24), 48px);
-      height: clamp(30px, calc((100vw - 320px) / 24), 48px);
+      width: var(--board-cell-size, clamp(30px, calc((100vw - 320px) / 24), 48px));
+      height: var(--board-cell-size, clamp(30px, calc((100vw - 320px) / 24), 48px));
       display: flex;
       align-items: center;
       justify-content: center;
@@ -88,8 +91,8 @@ import { Board, BOARD_SIZE } from '../../models/board.model';
 
     @media (max-width: 800px) {
       .corner, .header-cell, .row-header {
-        width: clamp(28px, calc((100vw - 24px) / 12), 44px);
-        height: clamp(28px, calc((100vw - 24px) / 12), 44px);
+        width: var(--board-cell-size, clamp(28px, calc((100vw - 24px) / 12), 44px));
+        height: var(--board-cell-size, clamp(28px, calc((100vw - 24px) / 12), 44px));
       }
     }
   `]
@@ -103,15 +106,39 @@ export class BoardComponent {
   @Output() cellHovered = new EventEmitter<Cell>();
   @Output() cellLeft = new EventEmitter<Cell>();
 
+  @Input() invalidPreview = false;
+  @Input() set highlightedCells(cells: {row: number; col: number}[]) { this.setPreviewCells(cells); }
   previewCells: Set<string> = new Set();
 
-  get rows(): number[] {
-    return Array.from({ length: BOARD_SIZE }, (_, i) => i + 1);
+  activeRow = 0;
+  activeCol = 0;
+
+  onFocusCell(event: FocusEvent): void {
+    const cell = event.target instanceof Element && event.target.closest<HTMLElement>('app-cell');
+    if (!cell) return;
+    this.activeRow = Number(cell.dataset['row']);
+    this.activeCol = Number(cell.dataset['col']);
   }
 
-  get columns(): string[] {
-    return ['А', 'Б', 'В', 'Г', 'Д', 'Е', 'Ж', 'З', 'И', 'К'];
+  onBoardKey(event: KeyboardEvent): void {
+    if (!this.clickable || event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return;
+    const steps: Record<string, readonly [number, number]> = {
+      ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1],
+    };
+    const delta = steps[event.key];
+    if (!delta && event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    let row = this.activeRow, col = this.activeCol;
+    if (delta) { row += delta[0]; col += delta[1]; }
+    else col = event.key === 'Home' ? 0 : BOARD_SIZE - 1;
+    row = Math.max(0, Math.min(BOARD_SIZE - 1, row));
+    col = Math.max(0, Math.min(BOARD_SIZE - 1, col));
+    const host = event.currentTarget as HTMLElement;
+    host.querySelector<HTMLButtonElement>('app-cell[data-row="' + row + '"][data-col="' + col + '"] button')?.focus();
   }
+
+  readonly rows = Array.from({ length: BOARD_SIZE }, (_, i) => i + 1);
+  readonly columns = BOARD_COLUMNS;
 
   getPreview(row: number, col: number): boolean {
     return this.previewCells.has(`${row},${col}`);
@@ -123,7 +150,7 @@ export class BoardComponent {
     }
     const cell = this.board.cells[row][col];
     if (this.isEnemy && cell.state === 'ship') {
-      return { ...cell, state: 'empty' };
+      return { row, col, state: 'empty' };
     }
     return cell;
   }

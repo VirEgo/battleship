@@ -1,0 +1,63 @@
+<section class="dock" aria-label="Расстановка флота">
+  <header class="dock-heading">
+    <div><p class="eyebrow">ПОДГОТОВКА К ИГРЕ</p><h2>Расстановка флота</h2></div>
+    <div class="count"><b>{{ current().ships.length }}</b> / {{ fleet.length }}</div>
+  </header>
+
+  <div class="workspace">
+    <div class="chart" [class.is-3d]="use3D">
+      @if (use3D) {
+        @defer (on immediate) {
+          <app-board3d [board]="current()" [clickable]="!locked" label="Ваш флот" gamePhase="placement"
+            [placementPreview]="preview()" [placementValid]="valid()"
+            (cellClicked)="tap($event)" (cellHovered)="trackCell($event)" (cellLeft)="trackCell(null)"
+            (renderingUnavailable)="renderingUnavailable.emit()" />
+        } @placeholder { <div class="scene-placeholder" role="status">Подготовка 3D-доски…</div> }
+      } @else {
+        <app-board [board]="current()" [clickable]="!locked" label="Ваш флот"
+          [highlightedCells]="preview()" [invalidPreview]="!valid()"
+          (cellClicked)="tap($event)" (cellHovered)="trackCell($event)" (cellLeft)="trackCell(null)" />
+      }
+    </div>
+
+    <div class="tools">
+      <fieldset [disabled]="locked" class="picker">
+        <legend>Ваши корабли</legend>
+        <div class="ship-list">
+          @for (config of fleet; track $index; let id = $index) {
+            <button type="button" class="ship-chip" [class.placed]="placed().has(id)"
+              [attr.aria-pressed]="selected() === id" [attr.data-ship-id]="id"
+              [attr.aria-label]="'Корабль ' + (id + 1) + ', палуб: ' + config.size + (placed().has(id) ? ', на поле' : ', в резерве')"
+              (click)="select(id)">
+              <span class="segments" aria-hidden="true">@for (n of sizes.slice(0,config.size); track n) {<i></i>}</span>
+              <span class="chip-text">{{ config.size }}<span aria-hidden="true"> {{ placed().has(id) ? '✓' : '·' }}</span></span>
+            </button>
+          }
+        </div>
+      </fieldset>
+      <p class="message" aria-live="polite" [class.warn]="cursor() && !valid() && !locked && size()">{{ status() }}</p>
+      @if (!locked) {
+        <div class="edit-actions">
+          <button type="button" data-action="rotate" (click)="rotate()" [disabled]="size() < 2"
+            [attr.aria-label]="'Повернуть корабль. Сейчас ' + (horizontal() ? 'горизонтально' : 'вертикально')">
+            {{ horizontal() ? '↔' : '↕' }} Повернуть
+          </button>
+          <button type="button" class="apply" data-action="apply" [disabled]="!canApply()" (click)="apply()">
+            {{ ship() ? 'Переместить' : 'Поставить' }}
+          </button>
+          @if (ship()) { <button type="button" data-action="remove" (click)="remove()">Убрать</button> }
+          @if (pending()) { <button type="button" data-action="cancel" (click)="cancel()">Отмена</button> }
+        </div>
+        <div class="fleet-actions">
+          <button type="button" data-action="shuffle" (click)="shuffle()">Случайно</button>
+          <button type="button" data-action="undo" (click)="undo()" [disabled]="!history().length">Шаг назад</button>
+          <button type="button" data-action="clear" (click)="clear()" [disabled]="!current().ships.length">Очистить</button>
+        </div>
+      }
+      <ng-content select="[fleet-options]" />
+      <button type="button" class="confirm" data-action="confirm" [disabled]="locked || !full() || pending()" (click)="finish()">
+        {{ locked ? 'Флот подтверждён' : confirmLabel }}
+      </button>
+    </div>
+  </div>
+</section>

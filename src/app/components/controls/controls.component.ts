@@ -1,6 +1,7 @@
 import { Component, Input, Output, EventEmitter } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { SHIP_CONFIGS } from '../../models/ship.model';
 
 @Component({
   selector: 'app-controls',
@@ -85,9 +86,9 @@ import { FormsModule } from '@angular/forms';
 
       @if (phase === 'playing' || phase === 'paused') {
         <div class="section combat-section">
-          <div class="turn-banner" [class.your-turn]="phase === 'playing'">
+          <div class="turn-banner" [class.your-turn]="phase === 'playing' && isPlayerTurn">
             <div class="turn-dot"></div>
-            <span>{{ phase === 'paused' ? 'Пауза' : 'Ваш ход' }}</span>
+            <span>{{ phase === 'paused' ? 'Пауза' : isPlayerTurn ? 'Ваш ход' : 'Ход противника' }}</span>
           </div>
 
           <div class="stat-row">
@@ -536,6 +537,12 @@ import { FormsModule } from '@angular/forms';
         flex: 1;
       }
     }
+      .btn-primary, .btn-secondary, .btn-ghost-sidebar { min-height:44px; }
+    @media (max-width:1024px), (pointer:coarse) and (max-width:1366px) {
+      :host { height:auto; padding:0; overflow:visible; }
+      .sidebar { height:auto; max-height:none; overflow:visible; }
+      .combat-section { flex:initial; }
+    }
   `]
 })
 export class ControlsComponent {
@@ -543,6 +550,8 @@ export class ControlsComponent {
   @Input() selectedSize = 4;
   @Input() isHorizontal = true;
   @Input() difficulty: 'easy' | 'medium' | 'hard' = 'medium';
+  @Input() placedShipIds: readonly number[] = [];
+  @Input() isPlayerTurn = true;
   @Input() canStart = false;
   @Input() shipsCount = 0;
   @Input() playerShots = 0;
@@ -565,26 +574,8 @@ export class ControlsComponent {
   @Output() restart = new EventEmitter<void>();
   @Output() nextLevel = new EventEmitter<void>();
 
-  private shipSpecs = [
-    { size: 4, label: '4' },
-    { size: 3, label: '3' },
-    { size: 3, label: '3' },
-    { size: 2, label: '2' },
-    { size: 2, label: '2' },
-    { size: 2, label: '2' },
-    { size: 1, label: '1' },
-    { size: 1, label: '1' },
-    { size: 1, label: '1' },
-    { size: 1, label: '1' },
-  ];
-
-  private placedTracker = new Set<number>();
-
   get fleet() {
-    return this.shipSpecs.map((spec, i) => ({
-      ...spec,
-      placed: i < this.shipsCount,
-    }));
+    return SHIP_CONFIGS.map((spec, id) => ({ size: spec.size, placed: this.placedShipIds.includes(id) }));
   }
 
   onSizeSelect(size: number): void {

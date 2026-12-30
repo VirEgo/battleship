@@ -1,6 +1,5 @@
-import { Component, input, signal, computed, effect, inject } from '@angular/core';
+import { Component, input, signal, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { GameService } from '../../services/game.service';
 
 @Component({
   selector: 'app-board3d-overlay',
@@ -83,7 +82,7 @@ import { GameService } from '../../services/game.service';
       border: 1px solid rgba(80, 70, 55, 0.5);
       border-radius: 10px;
       padding: 10px 14px;
-      pointer-events: auto;
+      pointer-events: none;
       backdrop-filter: blur(8px);
     }
 
@@ -189,8 +188,6 @@ import { GameService } from '../../services/game.service';
   `],
 })
 export class Board3dOverlayComponent {
-  private gameService = inject(GameService);
-
   playerHealth = input<number>(20);
   aiHealth = input<number>(20);
   score = input<number>(0);

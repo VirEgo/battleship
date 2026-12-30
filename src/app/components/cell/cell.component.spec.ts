@@ -87,6 +87,26 @@ describe('CellComponent', () => {
     expect(spy).toHaveBeenCalledWith(component.cell);
   });
 
+  it('exposes an enabled, named native button for keyboard play', () => {
+    create('ship', true);
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector('button.cell');
+    expect(button.type).toBe('button');
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-label')).toBe('А1: корабль');
+    const clicked = vi.spyOn(component.cellClick, 'emit');
+    button.click();
+    expect(clicked).toHaveBeenCalledWith(component.cell);
+  });
+
+  it('disables the native button on an inactive board', () => {
+    create('empty', false);
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector('button.cell');
+    expect(button.disabled).toBe(true);
+    const clicked = vi.spyOn(component.cellClick, 'emit');
+    button.click();
+    expect(clicked).not.toHaveBeenCalled();
+  });
+
   it('should have clickable class when clickable', () => {
     create('empty', true);
     const cell = fixture.nativeElement.querySelector('.cell');

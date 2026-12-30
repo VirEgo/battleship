@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
 import { vi } from 'vitest';
 import { LobbyComponent } from './lobby.component';
-import { MultiplayerService } from '../../services/multiplayer.service';
+import { MultiplayerService, MultiplayerState } from '../../services/multiplayer.service';
 
 describe('LobbyComponent', () => {
   let component: LobbyComponent;
@@ -17,7 +17,7 @@ describe('LobbyComponent', () => {
     component = fixture.componentInstance;
     mpService = TestBed.inject(MultiplayerService);
     mpService['joining'].set(false);
-    (mpService as any)['state'].update(s => ({ ...s, phase: 'idle' }));
+    mpService['state'].update((s: MultiplayerState) => ({ ...s, phase: 'idle' }));
     fixture.detectChanges();
   });
 
@@ -31,12 +31,12 @@ describe('LobbyComponent', () => {
   });
 
   it('should show back button', () => {
-    expect(fixture.nativeElement.querySelector('.btn-back')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.btn-close')).toBeTruthy();
   });
 
   it('should emit onBack', () => {
     const spy = vi.spyOn(component.onBack, 'emit');
-    component.onBack.emit();
+    fixture.nativeElement.querySelector('.btn-close').click();
     expect(spy).toHaveBeenCalled();
   });
 
@@ -46,7 +46,7 @@ describe('LobbyComponent', () => {
     });
 
     it('should show join input', () => {
-      expect(fixture.nativeElement.querySelector('.code-input')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('input[placeholder="Код комнаты"]')).toBeTruthy();
     });
 
     it('should show join button', () => {
@@ -71,7 +71,7 @@ describe('LobbyComponent', () => {
 
   describe('Waiting phase', () => {
     beforeEach(() => {
-      (mpService as any)['state'].update(s => ({
+      mpService['state'].update((s: MultiplayerState) => ({
         ...s,
         phase: 'waiting',
         roomCode: 'ABC123',
@@ -88,15 +88,15 @@ describe('LobbyComponent', () => {
     });
 
     it('should show room code', () => {
-      expect(fixture.nativeElement.querySelector('.code-value').textContent.trim()).toBe('ABC123');
+      expect(fixture.nativeElement.querySelector('.code-card-value').textContent.trim()).toBe('ABC123');
     });
 
     it('should show URL input', () => {
-      expect(fixture.nativeElement.querySelector('.url-input')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('input[readonly]')).toBeTruthy();
     });
 
     it('should show copy button', () => {
-      expect(fixture.nativeElement.querySelector('.btn-copy')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('.share-row button')).toBeTruthy();
     });
   });
 
@@ -107,14 +107,63 @@ describe('LobbyComponent', () => {
     });
   });
 
+  it('normalizes pasted room codes and only enables joining for a complete code', () => {
+    component.setJoinCode('aBc-1');
+    fixture.detectChanges();
+    expect(component.joinCode()).toBe('ABC1');
+    expect(fixture.nativeElement.querySelector('.join-group button').disabled).toBe(true);
+    component.setJoinCode('aBc-123456');
+    fixture.detectChanges();
+    expect(component.joinCode()).toBe('ABC123');
+    expect(fixture.nativeElement.querySelector('.join-group button').disabled).toBe(false);
+  });
+
+  it('does not create a room when the connection finishes after leaving the lobby', async () => {
+    let finish!: () => void;
+    vi.spyOn(mpService, 'connect').mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    const createRoom = vi.spyOn(mpService, 'createRoom');
+    const pending = component.createRoom();
+    fixture.destroy();
+    finish();
+    await pending;
+    expect(createRoom).not.toHaveBeenCalled();
+  });
+
+  it('does not join twice when resuming an existing room', async () => {
+    vi.spyOn(mpService, 'connect').mockResolvedValue(undefined);
+    const joinRoom = vi.spyOn(mpService, 'joinRoom');
+    component.setJoinCode('abc123');
+    mpService['state'].update(s => ({ ...s, roomCode: 'ABC123', phase: 'waiting' }));
+    await component.joinRoom();
+    expect(joinRoom).not.toHaveBeenCalled();
+  });
+
+  it('offers text selection when clipboard access is unavailable', async () => {
+    mpService['state'].update(s => ({ ...s, roomCode: 'ABC123', phase: 'waiting' }));
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('input[readonly]') as HTMLInputElement;
+    const select = vi.spyOn(input, 'select');
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    try {
+      await component.copyCode(input);
+      expect(select).toHaveBeenCalled();
+      expect(component.copyHint()).toContain('Скопируйте');
+    } finally {
+      if (descriptor) Object.defineProperty(navigator, 'clipboard', descriptor);
+      else Reflect.deleteProperty(navigator, 'clipboard');
+    }
+  });
+
   describe('Copy functionality', () => {
     it('should have getShareUrl method', () => {
-      (mpService as any)['state'].update(s => ({
+      mpService['state'].update((s: MultiplayerState) => ({
         ...s,
         roomCode: 'ABC123',
       }));
       const url = component.getShareUrl();
-      expect(url).toContain('ABC123');
+      expect(new URL(url).searchParams.get('room')).toBe('ABC123');
+      expect(new URL(url).pathname).toBe(new URL(document.baseURI).pathname);
     });
   });
 });

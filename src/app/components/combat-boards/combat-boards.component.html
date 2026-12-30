@@ -1,0 +1,41 @@
+@if (isCompact()) {
+  <div class="board-switch" role="group" aria-label="Выбор игрового поля">
+    @for (side of sides; track side) {
+      <button type="button" class="board-tab" [class.active]="selected() === side"
+        [attr.data-board-tab]="side" [attr.aria-pressed]="selected() === side"
+        (click)="selected.set(side)">
+        <span>{{ side === 'own' ? 'Мой флот' : 'Противник' }}</span>
+        <small [attr.aria-label]="'Палуб осталось: ' + (side === 'own' ? ownHealth() : enemyHealth())">
+          {{ side === 'own' ? ownHealth() : enemyHealth() }}/{{ maxHealth }}
+        </small>
+      </button>
+    }
+  </div>
+}
+<div class="boards" [class.compact]="isCompact()" [class.three-d]="use3D()">
+  @for (side of visible(); track $index) {
+    <section class="board-section" [attr.data-board-side]="side"
+      [attr.aria-label]="side === 'own' ? 'Ваш флот' : 'Флот противника'">
+      @if (use3D()) {
+        @defer (on immediate) {
+        <app-board3d [gamePhase]="phase()" [board]="side === 'own' ? ownBoard() : enemyBoard()"
+          [isEnemy]="side === 'enemy'" [label]="side === 'own' ? 'Ваш флот' : 'Флот противника'"
+          [clickable]="side === 'enemy' && canShoot()" (cellClicked)="shot.emit($event)"
+          (renderingUnavailable)="renderingUnavailable.emit()" />
+        } @placeholder { <div class="loading-scene" role="status">Загрузка 3D…</div> }
+      } @else {
+        <app-board [board]="side === 'own' ? ownBoard() : enemyBoard()" [isEnemy]="side === 'enemy'"
+          [label]="side === 'own' ? 'Ваш флот' : 'Флот противника'"
+          [clickable]="side === 'enemy' && canShoot()" (cellClicked)="shot.emit($event)" />
+      }
+    </section>
+  }
+</div>
+<div class="readout" aria-label="Статистика боя">
+  @if (!isCompact()) {
+    <span>Мой флот <b>{{ ownHealth() }}/{{ maxHealth }}</b></span>
+    <span>Противник <b>{{ enemyHealth() }}/{{ maxHealth }}</b></span>
+  }
+  <span>Выстрелы <b>{{ shots() }}</b></span>
+  <span>Попадания <b>{{ hits() }}</b></span>
+</div>

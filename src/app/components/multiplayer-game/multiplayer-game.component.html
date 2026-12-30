@@ -1,0 +1,69 @@
+<div class="mp-game">
+  <header class="topbar">
+    <div class="topbar-left">
+      <svg class="topbar-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+      </svg>
+      <h1 class="topbar-title">Мультиплеер</h1>
+      <span class="room-badge">{{ mpService.roomCode() }}</span>
+    </div>
+    <div class="topbar-center">
+      <app-status
+        [message]="mpService.message()"
+        [isPlayerTurn]="mpService.isMyTurn()"
+        [phase]="battlePhase()"
+      />
+    </div>
+    <div class="topbar-right">
+      <button
+        class="mode-btn"
+        [attr.aria-label]="use3D() ? 'Переключить на 2D' : 'Переключить на 3D'"
+        [class.active]="use3D()"
+        (click)="toggle3D()"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+          <line x1="12" y1="22.08" x2="12" y2="12"/>
+        </svg>
+        {{ use3D() ? '3D' : '2D' }}
+      </button>
+      <button class="btn-ghost" (click)="leaveGame()">Выйти</button>
+    </div>
+  </header>
+
+  <main class="game-scroll">
+    @if (mpService.phase() === 'placement') {
+      <app-fleet-placement [board]="mpService.myBoardData()" [use3D]="use3D()"
+        [locked]="mpService.isPlacementReady()" confirmLabel="Подтвердить флот"
+        (boardChange)="mpService.setPlacementBoard($event)"
+        (confirm)="mpService.confirmPlacement()" (renderingUnavailable)="use3D.set(false)" />
+    } @else if (mpService.phase() === 'playing' || mpService.phase() === 'gameOver') {
+      <div class="combat-shell">
+        <app-combat-boards
+          [ownBoard]="mpService.myBoardData()" [enemyBoard]="mpService.enemyBoardData()"
+          [use3D]="use3D()" [phase]="battlePhase()" [myTurn]="mpService.currentTurn() === mpService.playerId()"
+          [canShoot]="mpService.canShoot()" [ownHealth]="playerHealth()" [enemyHealth]="aiHealth()"
+          [shots]="playerShots()" [hits]="playerHits()" (shot)="onShoot($event)"
+          (renderingUnavailable)="use3D.set(false)" />
+        <aside class="score-card" aria-label="Сводка боя">
+          <h2>Сводка боя</h2>
+          <div class="stat-row"><span>Ваши палубы</span><strong class="stat-value">{{ playerHealth() }} / {{ fleetHealth }}</strong></div>
+          <div class="stat-row"><span>У соперника</span><strong class="stat-value">{{ aiHealth() }} / {{ fleetHealth }}</strong></div>
+          <div class="stat-row"><span>Ваши очки</span><strong class="stat-value">{{ score() }}</strong></div>
+        </aside>
+      </div>
+    }
+  </main>
+
+  @if (mpService.phase() === 'gameOver') {
+    <div class="game-over-overlay">
+      <div class="game-over-card">
+        <h2 class="game-over-title" [class.win]="mpService.winner() === mpService.role()">
+          {{ mpService.winner() === mpService.role() ? 'Победа!' : 'Поражение' }}
+        </h2>
+        <button class="btn-primary" (click)="leaveGame()">В лобби</button>
+      </div>
+    </div>
+  }
+</div>

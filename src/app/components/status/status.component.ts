@@ -6,7 +6,7 @@ import { CommonModule } from '@angular/common';
   standalone: true,
   imports: [CommonModule],
   template: `
-    <div class="status" [class.paused]="phase === 'paused'">
+    <div class="status" role="status" aria-live="polite" aria-atomic="true" [class.paused]="phase === 'paused'">
       <div class="status-message">{{ message }}</div>
       @if (phase === 'playing') {
         <div class="turn-badge" [class.player]="isPlayerTurn" [class.ai]="!isPlayerTurn">
@@ -46,6 +46,7 @@ import { CommonModule } from '@angular/common';
     }
 
     .turn-badge {
+      flex-shrink: 0;
       display: flex;
       align-items: center;
       gap: 6px;
@@ -103,7 +104,7 @@ import { CommonModule } from '@angular/common';
 
     @media (max-width: 600px) {
       .status-message {
-        max-width: 140px;
+        min-width: 0; max-width: none; white-space: normal; line-height: 1.25;
         font-size: 12px;
       }
 

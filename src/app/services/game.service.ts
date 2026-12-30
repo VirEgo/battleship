@@ -1,13 +1,18 @@
-import { Injectable, signal, computed } from '@angular/core';
+import { Injectable, OnDestroy, signal, computed } from '@angular/core';
 import { Board, BOARD_SIZE } from '../models/board.model';
 import { Cell } from '../models/cell.model';
 import { Ship, ShipType, SHIP_CONFIGS } from '../models/ship.model';
-import { GameState, GamePhase } from '../models/game-state.model';
+import { GameState } from '../models/game-state.model';
+
+import { canPlaceShip, rebuildPlacement, completePlacement, createEmptyBoard, createRandomBoard, FLEET_HEALTH, placeShip } from '../models/fleet';
+
+type Position = Pick<Cell, 'row' | 'col'>;
+const isTarget = (cell: Cell): boolean => cell.state === 'empty' || cell.state === 'ship';
 
 @Injectable({
   providedIn: 'root',
 })
-export class GameService {
+export class GameService implements OnDestroy {
   private readonly gameState = signal<GameState>(this.createInitialState());
   private aiTurnTimeout: ReturnType<typeof setTimeout> | null = null;
 
@@ -29,16 +34,12 @@ export class GameService {
   readonly isPaused = computed(() => this.gameState().phase === 'paused');
 
   private aiHitsList: { row: number; col: number }[] = [];
-  private aiShotsList = new Set<string>();
-
-  private readonly TOTAL_PLAYER_HP = 20;
-  private readonly TOTAL_AI_HP = 20;
 
   createInitialState(): GameState {
     return {
       phase: 'placement',
-      playerBoard: this.createEmptyBoard(),
-      aiBoard: this.createEmptyBoard(),
+      playerBoard: createEmptyBoard(),
+      aiBoard: createEmptyBoard(),
       isPlayerTurn: true,
       winner: null,
       playerShots: 0,
@@ -47,143 +48,63 @@ export class GameService {
       aiHits: 0,
       message: 'Расставьте корабли. Нажмите на доску для размещения.',
       difficulty: 'medium',
-      playerHealth: this.TOTAL_PLAYER_HP,
-      aiHealth: this.TOTAL_AI_HP,
+      playerHealth: FLEET_HEALTH,
+      aiHealth: FLEET_HEALTH,
       score: 0,
       level: 1,
     };
-  }
-
-  private createEmptyBoard(): Board {
-    const cells: Cell[][] = [];
-    for (let row = 0; row < BOARD_SIZE; row++) {
-      cells[row] = [];
-      for (let col = 0; col < BOARD_SIZE; col++) {
-        cells[row][col] = { row, col, state: 'empty' };
-      }
-    }
-    return { cells, ships: [] };
   }
 
   setDifficulty(difficulty: 'easy' | 'medium' | 'hard'): void {
     this.gameState.update((s) => ({ ...s, difficulty }));
   }
 
-  canPlaceShip(
-    board: Board,
-    row: number,
-    col: number,
-    size: number,
-    isHorizontal: boolean
-  ): boolean {
-    for (let i = 0; i < size; i++) {
-      const r = isHorizontal ? row : row + i;
-      const c = isHorizontal ? col + i : col;
-
-      if (r < 0 || r >= BOARD_SIZE || c < 0 || c >= BOARD_SIZE) return false;
-      if (board.cells[r][c].state === 'ship') return false;
-
-      for (let dr = -1; dr <= 1; dr++) {
-        for (let dc = -1; dc <= 1; dc++) {
-          const nr = r + dr;
-          const nc = c + dc;
-          if (
-            nr >= 0 &&
-            nr < BOARD_SIZE &&
-            nc >= 0 &&
-            nc < BOARD_SIZE &&
-            board.cells[nr][nc].state === 'ship'
-          ) {
-            return false;
-          }
-        }
-      }
-    }
-    return true;
-  }
-
-  placeShip(
-    board: Board,
-    row: number,
-    col: number,
-    size: number,
-    type: ShipType,
-    isHorizontal: boolean,
-    shipId: number
-  ): boolean {
-    if (!this.canPlaceShip(board, row, col, size, isHorizontal)) return false;
-
-    const positions: { row: number; col: number }[] = [];
-    for (let i = 0; i < size; i++) {
-      const r = isHorizontal ? row : row + i;
-      const c = isHorizontal ? col + i : col;
-      board.cells[r][c] = { row: r, col: c, state: 'ship', shipId };
-      positions.push({ row: r, col: c });
-    }
-
-    board.ships.push({
-      id: shipId,
-      type,
-      size,
-      positions,
-      hits: 0,
-      isSunk: false,
-      isHorizontal,
-    });
-    return true;
-  }
+  readonly canPlaceShip = canPlaceShip;
+  readonly placeShip = placeShip;
 
   autoPlaceAllShips(board: Board): void {
-    board.ships = [];
-    for (let row = 0; row < BOARD_SIZE; row++) {
-      for (let col = 0; col < BOARD_SIZE; col++) {
-        board.cells[row][col] = { row, col, state: 'empty' };
-      }
-    }
+    Object.assign(board, createRandomBoard());
+  }
 
-    SHIP_CONFIGS.forEach((config, index) => {
-      let placed = false;
-      let attempts = 0;
-      while (!placed && attempts < 1000) {
-        const isHorizontal = Math.random() > 0.5;
-        const row = Math.floor(Math.random() * BOARD_SIZE);
-        const col = Math.floor(Math.random() * BOARD_SIZE);
-        placed = this.placeShip(
-          board,
-          row,
-          col,
-          config.size,
-          config.type,
-          isHorizontal,
-          index
-        );
-        attempts++;
-      }
-    });
+  setPlacementBoard(draft: Board): boolean {
+    if (this.phase() !== 'placement') return false;
+    const board = rebuildPlacement(draft.ships);
+    if (!board) return false;
+    this.gameState.update(state => ({ ...state, playerBoard: board }));
+    return true;
+  }
+
+  placePlayerShip(row: number, col: number, id: number, isHorizontal: boolean): boolean {
+    const state = this.gameState();
+    const config = SHIP_CONFIGS[id];
+    if (state.phase !== 'placement' || !config) return false;
+    const board = this.copyBoard(state.playerBoard);
+    if (!placeShip(board, row, col, config.size, config.type, isHorizontal, id)) return false;
+    this.gameState.update(s => ({ ...s, playerBoard: board }));
+    return true;
+  }
+
+  private copyBoard(board: Board): Board {
+    return { cells: board.cells.map(row => [...row]), ships: board.ships.map(ship => ({ ...ship })) };
   }
 
   randomizePlayerBoard(): void {
-    const state = this.gameState();
-    this.autoPlaceAllShips(state.playerBoard);
-    this.gameState.update((s) => ({ ...s, playerBoard: { ...s.playerBoard } }));
+    if (this.phase() !== 'placement') return;
+    this.gameState.update(s => ({ ...s, playerBoard: createRandomBoard() }));
   }
 
   canStartGame(): boolean {
-    return this.gameState().playerBoard.ships.length === SHIP_CONFIGS.length;
+    return this.phase() === 'placement' && completePlacement(this.playerBoard());
   }
 
   startGame(): void {
-    const state = this.gameState();
     if (!this.canStartGame()) return;
-
-    this.autoPlaceAllShips(state.aiBoard);
     this.aiHitsList = [];
-    this.aiShotsList = new Set();
 
     this.gameState.update((s) => ({
       ...s,
       phase: 'playing',
-      aiBoard: { ...s.aiBoard },
+      aiBoard: createRandomBoard(),
       isPlayerTurn: true,
       message: 'Ваш ход! Нажмите на доску противника.',
     }));
@@ -193,10 +114,7 @@ export class GameService {
     const state = this.gameState();
     if (state.phase !== 'playing') return;
 
-    if (this.aiTurnTimeout) {
-      clearTimeout(this.aiTurnTimeout);
-      this.aiTurnTimeout = null;
-    }
+    this.cancelAiTurn();
 
     this.gameState.update((s) => ({
       ...s,
@@ -216,7 +134,7 @@ export class GameService {
     }));
 
     if (!state.isPlayerTurn) {
-      this.aiTurnTimeout = setTimeout(() => this.aiTurn(), 800);
+      this.scheduleAiTurn(800);
     }
   }
 
@@ -224,13 +142,12 @@ export class GameService {
     const state = this.gameState();
     if (state.phase !== 'playing' || !state.isPlayerTurn) return false;
 
-    const cell = state.aiBoard.cells[row][col];
-    if (cell.state === 'hit' || cell.state === 'miss' || cell.state === 'sunk')
-      return false;
+    const cell = state.aiBoard.cells[row]?.[col];
+    if (!cell || !isTarget(cell)) return false;
 
     let newMessage = '';
     let scoreGain = 0;
-    const newAiBoard = { ...state.aiBoard, cells: [...state.aiBoard.cells.map(r => [...r])] };
+    const newAiBoard = this.copyBoard(state.aiBoard);
 
     if (cell.state === 'ship') {
       newAiBoard.cells[row][col] = { ...cell, state: 'hit' };
@@ -293,7 +210,7 @@ export class GameService {
       }));
     }
 
-    this.aiTurnTimeout = setTimeout(() => this.aiTurn(), 800);
+    this.scheduleAiTurn(800);
     return true;
   }
 
@@ -301,10 +218,12 @@ export class GameService {
     const state = this.gameState();
     if (state.phase !== 'playing' || state.isPlayerTurn) return;
 
-    const { row, col } = this.getAiTarget(state.playerBoard);
+    const target = this.getAiTarget(state.playerBoard);
+    if (!target) return;
+    const { row, col } = target;
     const cell = state.playerBoard.cells[row][col];
 
-    const newPlayerBoard = { ...state.playerBoard, cells: [...state.playerBoard.cells.map(r => [...r])] };
+    const newPlayerBoard = this.copyBoard(state.playerBoard);
     let newMessage = '';
 
     if (cell.state === 'ship') {
@@ -356,7 +275,7 @@ export class GameService {
         playerHealth: newPlayerHealth,
         message: newMessage,
       }));
-      this.aiTurnTimeout = setTimeout(() => this.aiTurn(), 600);
+      this.scheduleAiTurn(600);
     } else {
       newPlayerBoard.cells[row][col] = { ...cell, state: 'miss' };
       this.gameState.update((s) => ({
@@ -369,97 +288,23 @@ export class GameService {
     }
   }
 
-  private getAiTarget(board: Board): { row: number; col: number } {
-    const difficulty = this.gameState().difficulty;
-
-    if (difficulty === 'hard' && this.aiHitsList.length > 0) {
-      return this.getSmartTarget(board);
-    }
-
-    if (difficulty === 'medium' && Math.random() > 0.4 && this.aiHitsList.length > 0) {
-      return this.getSmartTarget(board);
-    }
-
-    if (difficulty === 'hard') {
-      return this.getCheckerboardTarget(board);
-    }
-
-    let row: number, col: number;
-    do {
-      row = Math.floor(Math.random() * BOARD_SIZE);
-      col = Math.floor(Math.random() * BOARD_SIZE);
-    } while (this.aiShotsList.has(`${row},${col}`));
-
-    this.aiShotsList.add(`${row},${col}`);
-    return { row, col };
-  }
-
-  private getCheckerboardTarget(board: Board): { row: number; col: number } {
-    const targets: { row: number; col: number }[] = [];
-    for (let row = 0; row < BOARD_SIZE; row++) {
-      for (let col = 0; col < BOARD_SIZE; col++) {
-        if ((row + col) % 2 === 0 && !this.aiShotsList.has(`${row},${col}`)) {
-          const cell = board.cells[row][col];
-          if (cell.state !== 'hit' && cell.state !== 'miss' && cell.state !== 'sunk') {
-            targets.push({ row, col });
-          }
-        }
-      }
-    }
-    if (targets.length > 0) {
-      const target = targets[Math.floor(Math.random() * targets.length)];
-      this.aiShotsList.add(`${target.row},${target.col}`);
-      return target;
-    }
-    return this.getRandomTarget(board);
-  }
-
-  private getSmartTarget(board: Board): { row: number; col: number } {
-    const directions = [
-      { dr: 0, dc: 1 },
-      { dr: 0, dc: -1 },
-      { dr: 1, dc: 0 },
-      { dr: -1, dc: 0 },
-    ];
-
-    const lastHit = this.aiHitsList[this.aiHitsList.length - 1];
-
-    for (const { dr, dc } of directions) {
-      const r = lastHit.row + dr;
-      const c = lastHit.col + dc;
-      if (
-        r >= 0 &&
-        r < BOARD_SIZE &&
-        c >= 0 &&
-        c < BOARD_SIZE &&
-        !this.aiShotsList.has(`${r},${c}`)
-      ) {
-        const cell = board.cells[r][c];
-        if (cell.state !== 'hit' && cell.state !== 'miss' && cell.state !== 'sunk') {
-          this.aiShotsList.add(`${r},${c}`);
-          return { row: r, col: c };
+  private getAiTarget(board: Board): Position | undefined {
+    const difficulty = this.difficulty();
+    if (this.aiHitsList.length && (difficulty === 'hard' || (difficulty === 'medium' && Math.random() > 0.4))) {
+      for (let i = this.aiHitsList.length - 1; i >= 0; i--) {
+        const { row, col } = this.aiHitsList[i];
+        for (const [dr, dc] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+          const neighbor = board.cells[row + dr]?.[col + dc];
+          if (neighbor && isTarget(neighbor)) return neighbor;
         }
       }
     }
 
-    return this.getRandomTarget(board);
-  }
-
-  private getRandomTarget(board: Board): { row: number; col: number } {
-    const available: { row: number; col: number }[] = [];
-    for (let row = 0; row < BOARD_SIZE; row++) {
-      for (let col = 0; col < BOARD_SIZE; col++) {
-        if (!this.aiShotsList.has(`${row},${col}`)) {
-          const cell = board.cells[row][col];
-          if (cell.state !== 'hit' && cell.state !== 'miss' && cell.state !== 'sunk') {
-            available.push({ row, col });
-          }
-        }
-      }
-    }
-    const target = available[Math.floor(Math.random() * available.length)];
-    this.aiShotsList.add(`${target.row},${target.col}`);
-    return target;
+    // Board state includes inferred water around a sunk ship as well as actual shots.
+    const available = board.cells.flat().filter(isTarget);
+    const checkerboard = difficulty === 'hard' ? available.filter(c => (c.row + c.col) % 2 === 0) : [];
+    const pool = checkerboard.length ? checkerboard : available;
+    return pool[Math.floor(Math.random() * pool.length)];
   }
 
   private getShipName(type: ShipType): string {
@@ -496,39 +341,47 @@ export class GameService {
     });
   }
 
-  resetGame(): void {
-    if (this.aiTurnTimeout) {
-      clearTimeout(this.aiTurnTimeout);
+  private scheduleAiTurn(delay: number): void {
+    this.cancelAiTurn();
+    this.aiTurnTimeout = setTimeout(() => {
       this.aiTurnTimeout = null;
-    }
+      this.aiTurn();
+    }, delay);
+  }
+
+  private cancelAiTurn(): void {
+    if (this.aiTurnTimeout !== null) clearTimeout(this.aiTurnTimeout);
+    this.aiTurnTimeout = null;
+  }
+
+  ngOnDestroy(): void {
+    this.cancelAiTurn();
+  }
+
+  resetGame(): void {
+    this.cancelAiTurn();
     this.aiHitsList = [];
-    this.aiShotsList = new Set();
     this.gameState.set(this.createInitialState());
   }
 
   nextLevel(): void {
     const state = this.gameState();
+    if (state.phase !== 'gameOver') return;
     const newLevel = state.level + 1;
 
-    if (this.aiTurnTimeout) {
-      clearTimeout(this.aiTurnTimeout);
-      this.aiTurnTimeout = null;
-    }
+    this.cancelAiTurn();
     this.aiHitsList = [];
-    this.aiShotsList = new Set();
-
-    this.autoPlaceAllShips(state.playerBoard);
-    this.autoPlaceAllShips(state.aiBoard);
 
     this.gameState.update((s) => ({
       ...s,
       phase: 'playing',
-      playerBoard: { ...s.playerBoard },
-      aiBoard: { ...s.aiBoard },
+      winner: null,
+      playerBoard: createRandomBoard(),
+      aiBoard: createRandomBoard(),
       isPlayerTurn: true,
       level: newLevel,
-      playerHealth: this.TOTAL_PLAYER_HP,
-      aiHealth: this.TOTAL_AI_HP,
+      playerHealth: FLEET_HEALTH,
+      aiHealth: FLEET_HEALTH,
       playerShots: 0,
       aiShots: 0,
       playerHits: 0,

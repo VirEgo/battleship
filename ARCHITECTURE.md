@@ -66,8 +66,8 @@ interface GameState {
   aiHits: number;
   message: string;
   difficulty: 'easy' | 'medium' | 'hard';
-  playerHealth: number;      // HP игрока (0-17)
-  aiHealth: number;          // HP противника (0-17)
+  playerHealth: number;      // HP игрока (0-20)
+  aiHealth: number;          // HP противника (0-20)
   score: number;             // Очки игрока
   level: number;             // Текущий уровень
 }
@@ -85,7 +85,7 @@ interface GameState {
 
 ## Система здоровья и очков
 
-- **Здоровье**: 17 HP (суммарный размер всех кораблей)
+- **Здоровье**: 20 HP (суммарный размер всех кораблей)
 - **Очки**: +10 за попадание, +50 за потопление, +100 за победу в раунде
 - **Уровни**: возрастающая сложность ИИ
 

@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
 import { vi } from 'vitest';
 import { ControlsComponent } from './controls.component';
@@ -22,22 +22,29 @@ describe('ControlsComponent', () => {
   describe('Placement phase', () => {
     it('should show placement controls', () => {
       const { fixture } = create('placement');
-      expect(fixture.nativeElement.querySelector('.placement-controls')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('.ship-grid')).toBeTruthy();
     });
 
     it('should show 10 ship size buttons', () => {
       const { fixture } = create('placement');
-      expect(fixture.nativeElement.querySelectorAll('.size-btn').length).toBe(10);
+      expect(fixture.nativeElement.querySelectorAll('.ship-block').length).toBe(10);
+    });
+
+    it('should mark the actual fleet slot for out-of-order placement', () => {
+      const { fixture } = create('placement', { shipsCount: 1, placedShipIds: [6] });
+      const buttons = fixture.nativeElement.querySelectorAll('.ship-block');
+      expect(buttons[6].disabled).toBe(true);
+      expect(buttons[0].disabled).toBe(false);
     });
 
     it('should show orientation button', () => {
       const { fixture } = create('placement');
-      expect(fixture.nativeElement.querySelector('.orient-btn')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('button[title="Повернуть корабль"]')).toBeTruthy();
     });
 
     it('should show difficulty select', () => {
       const { fixture } = create('placement');
-      expect(fixture.nativeElement.querySelector('.difficulty-select')).toBeTruthy();
+      expect(fixture.nativeElement.querySelector('select')).toBeTruthy();
     });
 
     it('should disable start button when canStart is false', () => {
@@ -87,22 +94,24 @@ describe('ControlsComponent', () => {
   });
 
   describe('Playing phase', () => {
-    it('should show health bars', () => {
+    it('should indicate the actual opponent turn', () => {
       const { fixture } = create('playing', {
         playerShots: 10, playerHits: 5, aiShots: 8, aiHits: 3,
-        playerHealth: 14, aiHealth: 12, score: 100, level: 2,
+        playerHealth: 14, aiHealth: 12, score: 100, level: 2, isPlayerTurn: false,
       });
-      expect(fixture.nativeElement.querySelectorAll('.health-bar').length).toBe(2);
+      const banner = fixture.nativeElement.querySelector('.turn-banner');
+      expect(banner.textContent.trim()).toBe('Ход противника');
+      expect(banner.classList.contains('your-turn')).toBe(false);
     });
 
     it('should show score', () => {
       const { fixture } = create('playing', { score: 100 });
-      expect(fixture.nativeElement.querySelector('.score-value').textContent.trim()).toBe('100');
+      expect(fixture.nativeElement.querySelector('.combat-section .stat-value').textContent.trim()).toBe('100');
     });
 
     it('should show level', () => {
-      const { fixture } = create('playing', { level: 2 });
-      expect(fixture.nativeElement.querySelector('.level-value').textContent.trim()).toBe('2');
+      const { fixture } = create('gameOver', { level: 2 });
+      expect(fixture.nativeElement.querySelector('.stat-row:nth-child(2) .stat-value').textContent.trim()).toBe('2');
     });
 
     it('should show pause button', () => {
@@ -128,12 +137,12 @@ describe('ControlsComponent', () => {
   describe('Game over phase', () => {
     it('should show victory message', () => {
       const { fixture } = create('gameOver', { winner: 'player', playerShots: 30, playerHits: 17, score: 500, level: 1 });
-      expect(fixture.nativeElement.querySelector('.final h3').textContent.trim()).toBe('Победа!');
+      expect(fixture.nativeElement.querySelector('.result-banner').textContent.trim()).toBe('Победа!');
     });
 
     it('should show defeat message', () => {
       const { fixture } = create('gameOver', { winner: 'ai', playerShots: 30, playerHits: 5, score: 100, level: 1 });
-      expect(fixture.nativeElement.querySelector('.final h3').textContent.trim()).toBe('Поражение!');
+      expect(fixture.nativeElement.querySelector('.result-banner').textContent.trim()).toBe('Поражение');
     });
 
     it('should emit nextLevel', () => {
