@@ -36,10 +36,22 @@ jobs:
         id: pages
         uses: actions/configure-pages@v6.0.0
 
+      - name: Test client and server
+        run: |
+          npm test
+          npm run test:server
+
       - name: Build
         env:
           PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
-        run: npm run build -- --configuration production --base-href "${PAGES_BASE_PATH%/}/"
+          BATTLESHIP_WS_URL: ${{ vars.BATTLESHIP_WS_URL }}
+        run: |
+          if [ -n "$BATTLESHIP_WS_URL" ]; then
+            endpoint=$(node -e 'const u = new URL(process.env.BATTLESHIP_WS_URL); if (u.protocol !== "wss:" || !u.hostname || u.username || u.password || u.pathname !== "/" || u.search || u.hash) throw new Error("Expected a public WSS origin"); process.stdout.write(JSON.stringify(u.origin));')
+            npm run build -- --configuration production --base-href "${PAGES_BASE_PATH%/}/" --define "BATTLESHIP_WS_URL=$endpoint"
+          else
+            npm run build -- --configuration production --base-href "${PAGES_BASE_PATH%/}/"
+          fi
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v5.0.1

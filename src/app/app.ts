@@ -23,6 +23,7 @@ export class App implements OnInit {
 
   readonly gameMode = signal<'menu' | 'singleplayer' | 'multiplayer'>('menu');
 
+  readonly requestedRoomCode = signal('');
   private connectionAttempt = 0;
 
   constructor(
@@ -57,6 +58,7 @@ export class App implements OnInit {
 
   async startMultiplayer(code?: string): Promise<void> {
     const attempt = ++this.connectionAttempt;
+    this.requestedRoomCode.set(code ?? '');
     this.gameMode.set('multiplayer');
     try {
       await this.mpService.connect(code);
@@ -68,6 +70,7 @@ export class App implements OnInit {
 
   backToMenu(): void {
     ++this.connectionAttempt;
+    this.requestedRoomCode.set('');
     this.onRestart();
     this.mpService.disconnect();
     this.updateRoomUrl(null);

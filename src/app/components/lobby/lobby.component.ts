@@ -1,4 +1,4 @@
-import { Component, Output, EventEmitter, signal, computed, OnDestroy } from '@angular/core';
+import { Component, Input, Output, EventEmitter, signal, computed, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MultiplayerService } from '../../services/multiplayer.service';
@@ -28,7 +28,10 @@ import { MultiplayerService } from '../../services/multiplayer.service';
         @if (mpService.joining()) {
           <div class="waiting-screen">
             <div class="spinner" aria-hidden="true"></div>
-            <p class="waiting-text" role="status">Подключение к игре...</p>
+            <p class="waiting-text" role="status" aria-live="polite">{{ mpService.pendingText() || 'Подключение к игре…' }}</p>
+            @if (mpService.connecting()) {
+              <p class="hint connection-hint">Первый запуск сервера может занять до 75 секунд. Вы можете вернуться в меню в любое время.</p>
+            }
           </div>
         } @else {
           <div class="lobby-body">
@@ -96,7 +99,7 @@ import { MultiplayerService } from '../../services/multiplayer.service';
         <ng-content></ng-content>
       }
 
-      @if (mpService.message()) {
+      @if (mpService.message() && !(mpService.phase() === 'idle' && mpService.joining())) {
         <div class="message" role="status">{{ mpService.message() }}</div>
       }
     </div>
@@ -236,6 +239,7 @@ export class LobbyComponent implements OnDestroy {
   @Output() onBack = new EventEmitter<void>();
 
   joinCode = signal('');
+  @Input() set initialCode(value: string) { this.setJoinCode(value); }
   copied = signal(false);
   readonly copyHint = signal('');
   readonly validCode = computed(() => /^[A-Z0-9]{6}$/.test(this.joinCode().trim().toUpperCase()));

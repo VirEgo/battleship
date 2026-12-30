@@ -69,6 +69,22 @@ describe('LobbyComponent', () => {
     });
   });
 
+
+  it('renders cold-start progress and a bounded waiting hint without hiding the menu button', () => {
+    mpService.joining.set(true);
+    mpService.connecting.set(true);
+    mpService.pendingText.set('Подключение к игре… Попытка 3');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.waiting-text').textContent).toContain('Попытка 3');
+    expect(fixture.nativeElement.querySelector('.connection-hint').textContent).toContain('75 секунд');
+    expect(fixture.nativeElement.querySelector('.btn-close')).toBeTruthy();
+    mpService.connecting.set(false);
+    mpService.joining.set(false);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.connection-hint')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.btn-primary')).toBeTruthy();
+  });
+
   describe('Waiting phase', () => {
     beforeEach(() => {
       mpService['state'].update((s: MultiplayerState) => ({

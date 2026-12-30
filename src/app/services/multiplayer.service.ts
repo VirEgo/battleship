@@ -14,6 +14,23 @@ interface ResumeSession {
 
 const SESSION_KEY = 'battleship.multiplayer.session';
 
+const CONNECT_WINDOW_MS = 75_000;
+const RECONNECT_WINDOW_MS = 60_000;
+const HANDSHAKE_TIMEOUT_MS = 10_000;
+const ROOM_REQUEST_TIMEOUT_MS = 10_000;
+
+interface PendingConnection {
+  promise: Promise<void>;
+  resolve: () => void;
+  reject: (error: Error) => void;
+  deadline: number;
+  resume: ResumeSession | null;
+  recovering: boolean;
+  attempts: number;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+
 export type MultiplayerPhase = 'idle' | 'lobby' | 'waiting' | 'placement' | 'playing' | 'gameOver';
 
 export interface MultiplayerState {
@@ -31,8 +48,8 @@ export class MultiplayerService {
   private ws: WebSocket | null = null;
   private readonly SERVER_URL = environment.wsUrl;
   private readonly zone = inject(NgZone);
-  private connection: Promise<void> | null = null;
-  private cancelHandshake: (() => void) | null = null;
+  private handshake: PendingConnection | null = null;
+  private roomRequestTimer: ReturnType<typeof setTimeout> | null = null;
   private resumeToken: string | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private retryUntil = 0;
@@ -67,6 +84,8 @@ export class MultiplayerService {
   readonly myShips = signal<Ship[]>([]);
   readonly enemyBoard = signal<Cell[][]>(createEmptyBoard().cells);
   readonly joining = signal(false);
+  readonly connecting = signal(false);
+  readonly pendingText = signal('');
 
   readonly myBoardData = computed<Board>(() => ({
     cells: this.myBoard(),
@@ -168,106 +187,196 @@ export class MultiplayerService {
     }
   }
 
-  // Resolve only after the handshake (and a possible resume) so an invite never
-  // races its own reconnect. Multiple UI actions share the same socket.
+
+  // One cancellable handshake spans multiple transport attempts. A cold Render
+  // instance can take longer than a single browser WebSocket opening timeout.
   connect(roomCode?: string): Promise<void> {
-    if (this.connection) return this.connection;
+    if (this.handshake) return this.handshake.promise;
+    if (this.online() && this.ws?.readyState === WebSocket.OPEN) return Promise.resolve();
+
+    if (!this.SERVER_URL) {
+      this.state.update(s => ({ ...s, message: 'Сетевой сервер не настроен. Одиночная игра по-прежнему доступна.' }));
+      return Promise.reject(new Error('WebSocket endpoint not configured'));
+    }
+
     const session = this.savedSession();
     const resume = session && (!roomCode || session.code === roomCode.toUpperCase()) ? session : null;
+    const recovering = !!this.roomCode();
+    const deadline = this.retryUntil || Date.now() + (resume || recovering ? RECONNECT_WINDOW_MS : CONNECT_WINDOW_MS);
+    this.clearRetryTimer();
+    let resolve!: () => void;
+    let reject!: (error: Error) => void;
+    const promise = new Promise<void>((ok, fail) => { resolve = ok; reject = fail; });
+    const operation: PendingConnection = { promise, resolve, reject, deadline, resume, recovering, attempts: 0, timer: null };
+    this.handshake = operation;
+    this.connecting.set(true);
     this.joining.set(true);
+    this.state.update(s => ({ ...s, message: recovering ? 'Связь прервалась. Восстанавливаем соединение…' : '' }));
+    this.openAttempt(operation);
+    return promise;
+  }
+
+  private clearAttemptTimer(operation: PendingConnection): void {
+    if (operation.timer !== null) clearTimeout(operation.timer);
+    operation.timer = null;
+  }
+
+  private openAttempt(operation: PendingConnection): void {
+    if (this.handshake !== operation) return;
+    if (Date.now() >= operation.deadline) {
+      this.failConnection(operation);
+      return;
+    }
+
+    const attempt = ++operation.attempts;
+    this.pendingText.set(operation.recovering
+      ? 'Восстановление соединения…'
+      : attempt === 1 ? 'Подключение к игре…' : `Подключение к игре… Попытка ${attempt}`);
     let socket: WebSocket;
     try {
       socket = new WebSocket(this.SERVER_URL);
-    } catch (error) {
-      this.joining.set(false);
-      this.state.update(s => ({ ...s, message: 'Не удалось подключиться к серверу' }));
-      return Promise.reject(error);
+    } catch {
+      this.retryConnection(operation);
+      return;
     }
     this.ws = socket;
-    this.connection = new Promise((resolve, reject) => {
-      let resuming = false;
-      const timer = setTimeout(() => {
-        if (this.ws === socket) socket.close();
-      }, 10000);
-      const ready = () => {
-        clearTimeout(timer);
-        this.cancelHandshake = null;
-        this.joining.set(false);
-        this.online.set(true);
-        this.cancelRetry();
-        resolve();
-      };
-      this.cancelHandshake = () => {
-        clearTimeout(timer);
-        reject(new Error('Connection closed'));
-      };
-      socket.onmessage = event => this.zone.run(() => {
-        if (this.ws !== socket) return;
-        const msg = JSON.parse(event.data);
-        if (msg.type === 'connected') {
-          this.resumeToken = msg.resumeToken;
-          this.state.update(s => ({ ...s, playerId: msg.playerId, message: 'Подключено к серверу' }));
-          if (resume) {
-            resuming = true;
-            this.send('reconnect', { code: resume.code, oldPlayerId: resume.playerId, resumeToken: resume.resumeToken });
-          } else {
-            ready();
+    let resuming = false;
+    operation.timer = setTimeout(() => this.zone.run(() => {
+      if (this.handshake === operation && this.ws === socket) this.retryConnection(operation);
+    }), Math.min(HANDSHAKE_TIMEOUT_MS, operation.deadline - Date.now()));
+
+    socket.onmessage = event => this.zone.run(() => {
+      if (this.ws !== socket) return;
+      let msg: any;
+      try { msg = JSON.parse(event.data); } catch { return; }
+      if (!msg || typeof msg.type !== 'string') return;
+
+      if (this.handshake !== operation) {
+        this.handleMessage(msg);
+        return;
+      }
+
+      if (msg.type === 'connected' && !resuming) {
+        if (typeof msg.playerId !== 'string' || typeof msg.resumeToken !== 'string') return;
+        this.resumeToken = msg.resumeToken;
+        this.state.update(s => ({ ...s, playerId: msg.playerId }));
+        if (operation.resume) {
+          resuming = true;
+          if (!this.send('reconnect', { code: operation.resume.code, oldPlayerId: operation.resume.playerId, resumeToken: operation.resume.resumeToken })) {
+            this.retryConnection(operation);
           }
-        } else if (resuming && msg.type === 'reconnected') {
-          this.handleMessage(msg);
-          resuming = false;
-          ready();
-        } else if (resuming && msg.type === 'error') {
-          // The room expired or the session cannot resume. This is still a valid
-          // fresh connection: allow entry via invite or creation of another room.
-          resuming = false;
-          this.reset();
-          this.state.update(s => ({ ...s, message: msg.message }));
-          ready();
         } else {
-          this.handleMessage(msg);
+          this.connectionReady(operation);
         }
-      });
-      // Browsers report connection failures with error followed by close.
-      socket.onclose = event => this.zone.run(() => {
-        clearTimeout(timer);
-        if (this.ws !== socket) return;
-        this.ws = null;
-        this.connection = null;
-        this.cancelHandshake?.();
-        this.cancelHandshake = null;
-        this.online.set(false);
-        this.joining.set(false);
-        this.shotPending.set(false);
-        if (event.code === 4001) {
-          this.reset();
-          this.state.update(s => ({ ...s, message: 'Игра открыта в другой вкладке' }));
-          return;
-        }
-        this.state.update(s => ({ ...s, message: 'Соединение с сервером прервано' }));
-        if (this.roomCode() && this.phase() !== 'gameOver') this.scheduleRetry();
-      });
+      } else if (resuming && msg.type === 'reconnected') {
+        this.handleMessage(msg);
+        this.connectionReady(operation, true);
+      } else if (resuming && msg.type === 'error') {
+        // A rejected/expired session must not block a fresh lobby connection.
+        this.reset();
+        this.state.update(s => ({ ...s, message: msg.message }));
+        this.connectionReady(operation, true);
+      }
     });
-    return this.connection;
+
+    socket.onerror = () => this.zone.run(() => {
+      if (this.handshake === operation && this.ws === socket) this.retryConnection(operation);
+    });
+
+    socket.onclose = event => this.zone.run(() => {
+      if (this.ws !== socket) return;
+      this.ws = null;
+      this.online.set(false);
+      this.shotPending.set(false);
+      if (event.code === 4001) {
+        if (this.handshake === operation) this.endHandshake(operation, new Error('Session replaced'));
+        this.reset();
+        this.state.update(s => ({ ...s, message: 'Игра открыта в другой вкладке' }));
+        return;
+      }
+      if (this.handshake === operation) {
+        this.retryConnection(operation);
+        return;
+      }
+      const uncertainRoomRequest = this.roomRequestTimer !== null;
+      this.finishRoomRequest();
+      this.state.update(s => ({ ...s, message: uncertainRoomRequest
+        ? 'Соединение прервано до ответа сервера. Попробуйте снова.'
+        : 'Соединение с сервером прервано' }));
+      if (this.roomCode() && this.phase() !== 'gameOver') this.scheduleRetry();
+    });
+  }
+
+  private endHandshake(operation: PendingConnection, error?: Error): void {
+    if (this.handshake !== operation) return;
+    this.clearAttemptTimer(operation);
+    this.handshake = null;
+    this.connecting.set(false);
+    this.joining.set(false);
+    this.pendingText.set('');
+    if (error) operation.reject(error);
+    else operation.resolve();
+  }
+
+  private connectionReady(operation: PendingConnection, preserveMessage = false): void {
+    this.online.set(true);
+    this.cancelRetry();
+    if (!preserveMessage) this.state.update(s => ({ ...s, message: 'Подключено к серверу' }));
+    this.endHandshake(operation);
+  }
+
+  private retryConnection(operation: PendingConnection): void {
+    if (this.handshake !== operation) return;
+    this.clearAttemptTimer(operation);
+    const socket = this.ws;
+    this.ws = null; // Ignore late events from a timed-out transport.
+    socket?.close();
+    this.online.set(false);
+    this.resumeToken = null;
+    const remaining = operation.deadline - Date.now();
+    if (remaining <= 0) {
+      this.failConnection(operation);
+      return;
+    }
+    const delay = Math.min(5000, 1000 * 2 ** Math.min(operation.attempts - 1, 3), remaining);
+    this.pendingText.set(operation.recovering
+      ? 'Связь прервалась. Восстанавливаем соединение…'
+      : 'Сервер пока не отвечает. Повторяем подключение…');
+    operation.timer = setTimeout(() => this.zone.run(() => this.openAttempt(operation)), delay);
+  }
+
+  private failConnection(operation: PendingConnection): void {
+    this.endHandshake(operation, new Error('Connection timed out'));
+    if (operation.recovering) {
+      this.reset();
+      this.state.update(s => ({ ...s, message: 'Не удалось восстановить игру. Создайте новый матч.' }));
+    } else {
+      this.state.update(s => ({ ...s, message: 'Не удалось подключиться к серверу. Проверьте интернет и попробуйте снова.' }));
+    }
+    this.cancelRetry();
   }
 
   private scheduleRetry(): void {
-    if (!this.retryUntil) this.retryUntil = Date.now() + 60000;
+    if (!this.retryUntil) this.retryUntil = Date.now() + RECONNECT_WINDOW_MS;
     if (Date.now() >= this.retryUntil) {
       this.reset();
-      this.state.update(s => ({ ...s, message: 'Не удалось восстановить игру. Создайте новую комнату.' }));
+      this.state.update(s => ({ ...s, message: 'Не удалось восстановить игру. Создайте новый матч.' }));
       return;
     }
-    this.state.update(s => ({ ...s, message: 'Связь прервана. Восстанавливаем соединение…' }));
+    this.state.update(s => ({ ...s, message: 'Связь прервалась. Восстанавливаем соединение…' }));
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      if (this.roomCode()) void this.connect(this.roomCode()!).catch(() => { /* onclose retries */ });
-    }, 1000);
+      if (this.roomCode()) void this.connect(this.roomCode()!).catch(() => { /* The handshake owns its retry budget. */ });
+    }, Math.min(1000, this.retryUntil - Date.now()));
+  }
+
+  private clearRetryTimer(): void {
+    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
   }
 
   private cancelRetry(): void {
-    if (this.retryTimer !== null) clearTimeout(this.retryTimer);
-    this.retryTimer = null;
+    this.clearRetryTimer();
     this.retryUntil = 0;
   }
 
@@ -314,7 +423,7 @@ export class MultiplayerService {
 
       case 'room_created':
         this.rememberRoom(msg.code);
-        this.joining.set(false);
+        this.finishRoomRequest();
         this.state.update(s => ({
           ...s,
           phase: 'waiting',
@@ -327,7 +436,7 @@ export class MultiplayerService {
       case 'room_joined':
         this.opponentConnected.set(msg.opponentConnected !== false);
         this.rememberRoom(msg.code);
-        this.joining.set(false);
+        this.finishRoomRequest();
         this.myBoard.set(createEmptyBoard().cells);
         this.selectedShipIndex.set(0);
         this.isHorizontal.set(true);
@@ -437,20 +546,44 @@ export class MultiplayerService {
       case 'error':
         this.shotPending.set(false);
         if (this.phase() === 'placement') this.isPlacementReady.set(false);
-        this.joining.set(false);
+        this.finishRoomRequest();
         this.state.update(s => ({ ...s, message: msg.message }));
         break;
     }
   }
 
+
   createRoom(): void {
-    if (this.phase() !== 'idle' || this.joining()) return;
-    this.joining.set(this.send('create_room', {}));
+    this.requestRoom('create_room', {});
   }
 
   joinRoom(code: string): void {
+    const normalized = code.trim().toUpperCase();
+    if (/^[A-Z0-9]{6}$/.test(normalized)) this.requestRoom('join_room', { code: normalized });
+  }
+
+  private requestRoom(type: 'create_room' | 'join_room', data: object): void {
     if (this.phase() !== 'idle' || this.joining()) return;
-    this.joining.set(this.send('join_room', { code: code.trim().toUpperCase() }));
+    if (!this.online() || !this.send(type, data)) {
+      this.state.update(s => ({ ...s, message: 'Связь с сервером недоступна. Попробуйте снова.' }));
+      return;
+    }
+    this.joining.set(true);
+    this.pendingText.set(type === 'create_room' ? 'Создаём комнату…' : 'Входим в комнату…');
+    this.state.update(s => ({ ...s, message: '' }));
+    this.roomRequestTimer = setTimeout(() => this.zone.run(() => {
+      // The server might have accepted the request without delivering its
+      // acknowledgement. Leave the uncertain room before closing; never resend.
+      this.disconnect();
+      this.state.update(s => ({ ...s, message: 'Сервер не подтвердил запрос. Попробуйте снова.' }));
+    }), ROOM_REQUEST_TIMEOUT_MS);
+  }
+
+  private finishRoomRequest(): void {
+    if (this.roomRequestTimer !== null) clearTimeout(this.roomRequestTimer);
+    this.roomRequestTimer = null;
+    this.pendingText.set('');
+    this.joining.set(false);
   }
 
   shoot(row: number, col: number): void {
@@ -464,8 +597,12 @@ export class MultiplayerService {
 
   private send(type: string, data: object): boolean {
     if (this.ws?.readyState !== WebSocket.OPEN) return false;
-    this.ws.send(JSON.stringify({ type, ...data }));
-    return true;
+    try {
+      this.ws.send(JSON.stringify({ type, ...data }));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private ensureFullBoard(board: any): Cell[][] {
@@ -490,7 +627,7 @@ export class MultiplayerService {
     this.shotPending.set(false);
     this.myShotCount.set(0);
     this.enemyShotCount.set(0);
-    this.joining.set(false);
+    this.finishRoomRequest();
     this.myBoard.set([]);
     this.myShips.set([]);
     this.enemyBoard.set(createEmptyBoard().cells);
@@ -508,13 +645,12 @@ export class MultiplayerService {
     });
   }
 
+
   disconnect(): void {
-    if (this.roomCode() || this.joining()) this.send('leave_room', {});
+    if (this.roomCode() || this.roomRequestTimer !== null) this.send('leave_room', {});
     const socket = this.ws;
     this.ws = null;
-    this.connection = null;
-    this.cancelHandshake?.();
-    this.cancelHandshake = null;
+    if (this.handshake) this.endHandshake(this.handshake, new Error('Connection closed'));
     socket?.close();
     this.online.set(false);
     this.resumeToken = null;

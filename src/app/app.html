@@ -107,7 +107,7 @@
 @if (gameMode() === 'multiplayer') {
   @if (mpService.phase() === 'idle' || mpService.phase() === 'waiting' || mpService.phase() === 'lobby') {
     <div class="mp-screen">
-      <app-lobby (onBack)="backToMenu()" />
+      <app-lobby [initialCode]="requestedRoomCode()" (onBack)="backToMenu()" />
     </div>
   } @else {
     <app-multiplayer-game (onLeave)="onMpLeave()" />

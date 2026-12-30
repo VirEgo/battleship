@@ -55,14 +55,21 @@ npm start
 4. При пуше в `main` ветку автоматически развернётся
 
 ### Сервер мультиплеера (Render.com)
-1. Зарегистрируйтесь на https://render.com
-2. Создайте новый Web Service
-3. Подключите репозиторий с сервером
-4. Настройки:
-   - Root Directory: `server`
-   - Build Command: `npm ci --omit=dev`
-   - Start Command: `node index.js`
-5. После деплоа обновите URL в `src/environments/environment.prod.ts`
+
+Создайте отдельный Web Service с Runtime Node и подключите этот репозиторий.
+
+- Root Directory: `server`
+- Build Command: `npm ci --omit=dev`
+- Start Command: `npm start`
+- Health Check Path: `/health`
+- Environment Variables: `NODE_ENV=production`, `ALLOWED_ORIGINS=https://virego.github.io` (точный origin фронтенда; без пути и завершающего слеша).
+- Render назначает `PORT` автоматически. HTTP health-check и WebSocket обслуживаются на одном порту.
+
+После успешной сборки сервера проверьте `https://<ваш-сервис>.onrender.com/health`, затем в GitHub откройте Settings → Secrets and variables → Actions → Variables и задайте публичную переменную `BATTLESHIP_WS_URL` значением `wss://<ваш-сервис>.onrender.com`. Запустите GitHub Pages workflow заново. Адрес подставляется при сборке, секреты для него не нужны. Без переменной production-клиент сохраняет одиночный режим и показывает, что мультиплеер ещё не настроен. Локальная разработка использует `ws://localhost:3000`.
+
+Текущий сервер проекта: `https://cozy-battleship.onrender.com/health` (HTTP-проверка), `wss://cozy-battleship.onrender.com` (GitHub Actions Variable).
+
+Первое подключение к бесплатному серверу после периода неактивности может занять больше времени; клиент ограничивает ожидание 75 секундами и не отправляет повторно уже отправленную команду создания комнаты. Выход из лобби отменяет ожидание. Комнаты находятся в памяти процесса: при перезапуске или истечении окна восстановления сетевой матч может завершиться.
 
 ## Структура проекта
 

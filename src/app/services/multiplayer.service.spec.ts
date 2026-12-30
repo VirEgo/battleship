@@ -175,6 +175,131 @@ describe('multiplayer room lifecycle', () => {
     return ws;
   }
 
+
+  it('waits across multiple transport attempts on a cold server and submits the room command once after handshake', async () => {
+    const pending = service.connect();
+    const first = newest();
+    expect(service.connect()).toBe(pending);
+    expect(service.connecting()).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(first.readyState).toBe(3);
+    expect(service.joining()).toBe(true);
+    expect(service.pendingText()).toContain('Повторяем');
+    first.receive('connected', identity); // abandoned attempt must not resolve the shared handshake
+    await vi.advanceTimersByTimeAsync(1000);
+    const second = newest();
+    expect(second).not.toBe(first);
+    expect(LocalSocket.sockets).toHaveLength(2);
+    expect(service.connect()).toBe(pending);
+    expect(second.sent).toEqual([]);
+    second.receive('connected', identity);
+    await pending;
+    expect(service.connecting()).toBe(false);
+    expect(service.joining()).toBe(false);
+    service.createRoom();
+    service.createRoom();
+    service.joinRoom(room);
+    expect(second.sent).toEqual([{type:'create_room'}]);
+    second.receive('room_created', {code: room});
+    await vi.advanceTimersByTimeAsync(76_000);
+    expect(service.roomCode()).toBe(room);
+    expect(LocalSocket.sockets).toHaveLength(2);
+    expect(second.sent).toEqual([{type:'create_room'}]);
+  });
+
+  it('bounds unresponsive first connections to 75 seconds and offers a fresh retry', async () => {
+    const result = service.connect().then(() => null, error => error);
+    await vi.advanceTimersByTimeAsync(74_999);
+    expect(service.joining()).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await result).toBeInstanceOf(Error);
+    expect(service.joining()).toBe(false);
+    expect(service.connecting()).toBe(false);
+    expect(service.message()).toContain('Не удалось подключиться');
+    expect(LocalSocket.sockets.every(socket => socket.readyState === 3)).toBe(true);
+    const count = LocalSocket.sockets.length;
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(LocalSocket.sockets).toHaveLength(count);
+    const retry = service.connect();
+    newest().receive('connected', identity);
+    await retry;
+    expect(service.joining()).toBe(false);
+  });
+
+  it('cancels a first connection during backoff, ignoring all callbacks from the old attempt', async () => {
+    const result = service.connect().then(() => null, error => error);
+    const abandoned = newest();
+    abandoned.close();
+    expect(service.joining()).toBe(true);
+    service.disconnect();
+    expect(await result).toBeInstanceOf(Error);
+    await vi.advanceTimersByTimeAsync(76_000);
+    abandoned.receive('connected', identity);
+    expect(LocalSocket.sockets).toHaveLength(1);
+    expect(service.joining()).toBe(false);
+    expect(service.playerId()).toBeNull();
+    const next = service.connect();
+    newest().receive('connected', identity);
+    await next;
+    expect(service.playerId()).toBe(identity.playerId);
+  });
+
+  it('abandons uncertain room creation safely after an acknowledgement timeout without resending', async () => {
+    const connection = service.connect();
+    const ws = newest();
+    ws.receive('connected', identity);
+    await connection;
+    service.createRoom();
+    expect(service.pendingText()).toContain('Создаём');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(ws.sent).toEqual([{type:'create_room'}, {type:'leave_room'}]);
+    expect(ws.readyState).toBe(3);
+    expect(service.joining()).toBe(false);
+    expect(service.phase()).toBe('idle');
+    expect(service.message()).toContain('не подтвердил');
+    ws.receive('room_created', {code: room});
+    await vi.advanceTimersByTimeAsync(80_000);
+    expect(service.roomCode()).toBeNull();
+    expect(LocalSocket.sockets).toHaveLength(1);
+  });
+
+  it('does not automatically resend a join if transport is lost after the command but before acknowledgement', async () => {
+    const handshake = service.connect(room);
+    const ws = newest();
+    ws.receive('connected', identity);
+    await handshake;
+    service.joinRoom(room);
+    ws.close();
+    await vi.advanceTimersByTimeAsync(80_000);
+    expect(LocalSocket.sockets).toHaveLength(1);
+    expect(ws.sent).toEqual([{type:'join_room', code: room}]);
+    expect(service.joining()).toBe(false);
+    expect(service.message()).toContain('до ответа');
+  });
+
+  it('keeps in-game recovery within the 60-second grace window, rather than a new 75-second cold-start budget', async () => {
+    const old = await create();
+    old.close();
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(service.roomCode()).toBe(room);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(service.roomCode()).toBeNull();
+    expect(service.phase()).toBe('idle');
+    expect(service.message()).toContain('Не удалось восстановить');
+    const count = LocalSocket.sockets.length;
+    await vi.advanceTimersByTimeAsync(80_000);
+    expect(LocalSocket.sockets).toHaveLength(count);
+  });
+
+  it('does not construct a WebSocket if the production endpoint is unconfigured', async () => {
+    (service as any).SERVER_URL = '';
+    await expect(service.connect()).rejects.toThrow('endpoint not configured');
+    expect(LocalSocket.sockets).toHaveLength(0);
+    expect(service.joining()).toBe(false);
+    expect(service.connecting()).toBe(false);
+    expect(service.message()).toContain('Сетевой сервер не настроен');
+  });
+
   it('uses one handshake before create, prevents duplicate creates, and gracefully leaves the waiting room', async () => {
     const a = service.connect(), b = service.connect();
     expect(a).toBe(b);

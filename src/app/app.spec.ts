@@ -185,9 +185,11 @@ describe('App shell', () => {
     const app = mount();
     await app.startMultiplayer('ABC123');
     fixture.detectChanges();
+    await fixture.whenStable();
     expect(app.gameMode()).toBe('multiplayer');
     expect(fixture.nativeElement.querySelector('app-lobby')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('app-lobby').textContent).toContain(message);
+    expect(fixture.nativeElement.querySelector('app-lobby .join-group input').value).toBe('ABC123');
     expect(multiplayer.joinRoom).not.toHaveBeenCalled();
   });
 });
