@@ -1,0 +1,101 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
+import { CellComponent } from './cell.component';
+import { Cell } from '../../models/cell.model';
+
+describe('CellComponent', () => {
+  let component: CellComponent;
+  let fixture: ComponentFixture<CellComponent>;
+
+  function create(state: Cell['state'], clickable = false, preview = false) {
+    TestBed.configureTestingModule({ imports: [CellComponent] });
+    fixture = TestBed.createComponent(CellComponent);
+    component = fixture.componentInstance;
+    component.cell = { row: 0, col: 0, state };
+    component.clickable = clickable;
+    component.preview = preview;
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  it('should create', () => {
+    create('empty');
+    expect(component).toBeTruthy();
+  });
+
+  it('should render empty cell', () => {
+    create('empty');
+    const cell = fixture.nativeElement.querySelector('.cell');
+    expect(cell.classList.contains('ship')).toBe(false);
+    expect(cell.classList.contains('miss')).toBe(false);
+    expect(cell.classList.contains('hit')).toBe(false);
+    expect(cell.classList.contains('sunk')).toBe(false);
+  });
+
+  it('should render ship cell', () => {
+    create('ship');
+    const cell = fixture.nativeElement.querySelector('.cell');
+    expect(cell.classList.contains('ship')).toBe(true);
+  });
+
+  it('should render miss cell with marker', () => {
+    create('miss');
+    const cell = fixture.nativeElement.querySelector('.cell');
+    expect(cell.classList.contains('miss')).toBe(true);
+    expect(fixture.nativeElement.querySelector('.miss-marker')).toBeTruthy();
+  });
+
+  it('should render hit cell with marker', () => {
+    create('hit');
+    const cell = fixture.nativeElement.querySelector('.cell');
+    expect(cell.classList.contains('hit')).toBe(true);
+    expect(fixture.nativeElement.querySelector('.hit-marker')).toBeTruthy();
+  });
+
+  it('should render sunk cell with marker', () => {
+    create('sunk');
+    const cell = fixture.nativeElement.querySelector('.cell');
+    expect(cell.classList.contains('sunk')).toBe(true);
+    expect(fixture.nativeElement.querySelector('.sunk-marker')).toBeTruthy();
+  });
+
+  it('should emit cellClick when clickable', () => {
+    create('empty', true);
+    const spy = vi.spyOn(component.cellClick, 'emit');
+    component.onClick();
+    expect(spy).toHaveBeenCalledWith(component.cell);
+  });
+
+  it('should not emit cellClick when not clickable', () => {
+    create('empty', false);
+    const spy = vi.spyOn(component.cellClick, 'emit');
+    component.onClick();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('should emit cellHover on hover', () => {
+    create('empty');
+    const spy = vi.spyOn(component.cellHover, 'emit');
+    component.onHover();
+    expect(spy).toHaveBeenCalledWith(component.cell);
+  });
+
+  it('should emit cellLeave on leave', () => {
+    create('empty');
+    const spy = vi.spyOn(component.cellLeave, 'emit');
+    component.onLeave();
+    expect(spy).toHaveBeenCalledWith(component.cell);
+  });
+
+  it('should have clickable class when clickable', () => {
+    create('empty', true);
+    const cell = fixture.nativeElement.querySelector('.cell');
+    expect(cell.classList.contains('clickable')).toBe(true);
+  });
+
+  it('should have preview class when preview', () => {
+    create('empty', false, true);
+    const cell = fixture.nativeElement.querySelector('.cell');
+    expect(cell.classList.contains('preview')).toBe(true);
+  });
+});
