@@ -1,21 +1,109 @@
-:host { display:flex; flex-direction:column; min-height:0; min-width:0; gap:10px; }
-.board-switch { display:flex; gap:4px; padding:4px; border:1px solid var(--border); background:var(--surface-alt); border-radius:14px; }
-.board-tab { flex:1; display:flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:6px; border:1px solid transparent; border-radius:10px; background:transparent; color:var(--text-secondary,#c4b8aa); font:inherit; font-size:14px; font-weight:650; cursor:pointer;}
-.board-tab.active { border-color:#a7846a; background:#473b31; color:#f3e5d1; }
-.board-tab small { font-size:11px; font-variant-numeric:tabular-nums; }
-.board-tab:focus-visible { outline:2px solid #e8c4a0; outline-offset:1px; }
-.boards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; align-items:start; }
-.boards.compact { grid-template-columns:minmax(0,1fr); }
-.board-section { padding:8px 0; min-width:0; container-type:inline-size; }
-app-board { display:block; height:auto; --board-cell-size:min(49px,calc((100cqi - 2px) / 11)); }
-app-board3d { height:clamp(290px, 63dvh, 660px); }
-.compact app-board3d { height:clamp(240px, min(55dvh, 87vw), 620px); }
-.readout { display:flex; justify-content:center; flex-wrap:wrap; gap:6px 15px; color:var(--text-secondary,#c4b8aa); font-size:12px; font-variant-numeric:tabular-nums; }
-.readout b { color:var(--text,#eee2d5); margin-left:3px; }
-@media (max-height:500px) and (orientation:landscape) {
-  .board-section { padding-block:4px; }
-  app-board { --board-cell-size:min(44px,calc((100cqi - 2px) / 11),max(24px,calc((100dvh - 106px) / 11))); }
-  .compact app-board3d { height:max(215px,calc(100dvh - 100px)); }
+:host {
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  min-width:0;
+  gap:12px;
 }
 
-.loading-scene { display:grid;place-items:center;min-height: min(60vw, 22rem); color:#c6bbac; }
+.board-switch {
+  display:flex;
+  gap:6px;
+  padding:5px;
+  border:1px solid var(--border);
+  background:var(--surface);
+  border-radius:var(--radius-lg);
+  box-shadow:var(--shadow);
+}
+
+.board-tab {
+  flex:1 1 0;
+  min-width:0;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-wrap:wrap;
+  gap:3px 8px;
+  min-height:44px;
+  padding:6px 8px;
+  border:1px solid transparent;
+  border-radius:var(--radius-md);
+  background:transparent;
+  color:var(--text-secondary);
+  font:inherit;
+  font-size:14px;
+  font-weight:650;
+  cursor:pointer;
+  touch-action:manipulation;
+}
+
+.board-tab.active {
+  border-color:var(--accent);
+  background:var(--success-soft);
+  color:var(--text);
+}
+
+.board-tab small {
+  font-size:11px;
+  font-weight:650;
+  font-variant-numeric:tabular-nums;
+}
+
+.board-tab:focus-visible {
+  outline:2px solid var(--focus,var(--accent));
+  outline-offset:1px;
+}
+
+.boards {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:clamp(12px,2vw,20px);
+  align-items:start;
+}
+.boards.compact {
+  grid-template-columns:minmax(0,1fr);
+}
+
+.board-section {
+  padding:clamp(8px,1.5vw,16px);
+  min-width:0;
+  container-type:inline-size;
+  border:clamp(3px,.4vw,6px) solid #d0ad84;
+  border-radius:var(--radius-lg);
+  box-shadow:inset 0 0 0 1px #b99b77,var(--shadow);
+  background:linear-gradient(180deg,#fffaf0,#f9f2e5);
+}
+
+app-board {
+  display:block;
+  height:auto;
+  --board-cell-size:min(49px,calc((100cqi - 2px) / 11));
+}
+
+.readout {
+  display:flex;
+  justify-content:center;
+  flex-wrap:wrap;
+  gap:7px 16px;
+  padding:10px 12px;
+  border:1px solid var(--border);
+  border-radius:var(--radius-md);
+  background:var(--surface);
+  color:var(--text-secondary);
+  font-size:13px;
+  font-variant-numeric:tabular-nums;
+}
+
+.readout b {
+  color:var(--text);
+  margin-left:3px;
+}
+
+@media (max-height:500px) and (orientation:landscape) {
+  :host { gap:7px; }
+  .board-section { padding-block:6px; }
+  app-board {
+    --board-cell-size:min(44px,calc((100cqi - 2px) / 11),max(24px,calc((100dvh - 106px) / 11)));
+  }
+  .readout { padding-block:6px; }
+}

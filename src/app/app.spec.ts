@@ -43,7 +43,6 @@ describe('App shell', () => {
     window.history.replaceState({}, '', path);
     fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
-    app.use3D.set(false);
     fixture.detectChanges();
     return app;
   }
@@ -71,6 +70,39 @@ describe('App shell', () => {
     expect(app.gameService.playerBoard().ships).toHaveLength(0);
     expect(screen.querySelector('[data-ship-id="0"]')!.getAttribute('aria-pressed')).toBe('true');
     expect(screen.querySelector<HTMLButtonElement>('[data-action="apply"]')!.disabled).toBe(true);
+  });
+
+  it('uses the 2D board exclusively throughout single-player placement and battle', () => {
+    const app = mount();
+    app.startSinglePlayer();
+    fixture.detectChanges();
+    const screen: HTMLElement = fixture.nativeElement;
+    const expect2D = () => {
+      expect(screen.querySelectorAll('app-board').length).toBeGreaterThan(0);
+      expect(screen.querySelector('app-board3d, canvas, .mode-btn')).toBeNull();
+    };
+    expect2D();
+    const placementScroll = screen.querySelector<HTMLElement>('.game-scroll')!;
+    placementScroll.scrollTop = 320;
+    screen.querySelector<HTMLButtonElement>('[data-action="shuffle"]')!.click();
+    fixture.detectChanges();
+    screen.querySelector<HTMLButtonElement>('[data-action="confirm"]')!.click();
+    fixture.detectChanges();
+    expect(app.gameService.phase()).toBe('playing');
+    expect2D();
+    const battleScroll = screen.querySelector<HTMLElement>('.game-scroll')!;
+    expect(battleScroll).not.toBe(placementScroll);
+    expect(battleScroll.scrollTop).toBe(0);
+    app.onPause();
+    fixture.detectChanges();
+    expect(screen.querySelector('.game-scroll')).toBe(battleScroll);
+    app.onResume();
+    fixture.detectChanges();
+    expect(screen.querySelector('.game-scroll')).toBe(battleScroll);
+    app.onRestart();
+    fixture.detectChanges();
+    expect(screen.querySelector('.game-scroll')).not.toBe(battleScroll);
+    expect(screen.querySelector<HTMLElement>('.game-scroll')!.scrollTop).toBe(0);
   });
 
   it('opens a nested invite and joins exactly once after a successful connection', async () => {

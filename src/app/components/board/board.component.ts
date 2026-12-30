@@ -26,6 +26,7 @@ import { Board, BOARD_COLUMNS, BOARD_SIZE } from '../../models/board.model';
                 [attr.data-row]="ri" [attr.data-col]="ci"
                 [gridTabIndex]="ri === activeRow && ci === activeCol ? 0 : -1"
                 [cell]="getCell(ri, ci)"
+                [shipConnections]="getShipConnections(ri, ci)"
                 [clickable]="clickable"
                 [preview]="getPreview(ri, ci)"
                 [invalidPreview]="invalidPreview"
@@ -44,7 +45,11 @@ import { Board, BOARD_COLUMNS, BOARD_SIZE } from '../../models/board.model';
       display: block;
       width: 100%;
       height: 100%;
+      min-width: 0;
       min-height: 0;
+      /* Parent layouts may size the board against their content container. */
+      --board-unit: var(--board-cell-size, min(48px, calc((100vw - 32px) / 11)));
+      --board-grid-line: #587f74;
     }
 
     .board-container {
@@ -57,43 +62,36 @@ import { Board, BOARD_COLUMNS, BOARD_SIZE } from '../../models/board.model';
     }
 
     .board-label {
-      font-size: clamp(10px, 1.5vw, 13px);
-      font-weight: 600;
-      color: rgba(107, 120, 140, 0.8);
-      margin-bottom: 4px;
-      text-transform: uppercase;
-      letter-spacing: 2px;
+      font-size: clamp(13px, 1.65vw, 16px);
+      font-weight: 700;
+      color: var(--text, #294c4a);
+      margin-bottom: 5px;
+      letter-spacing: .025em;
       flex-shrink: 0;
+      text-align: center;
     }
 
     .board {
       display: flex;
       flex-direction: column;
-      gap: 0;
       width: fit-content;
+      font-variant-numeric: tabular-nums;
     }
 
     .header-row, .row {
       display: flex;
-      gap: 0;
     }
 
     .corner, .header-cell, .row-header {
-      width: var(--board-cell-size, clamp(30px, calc((100vw - 320px) / 24), 48px));
-      height: var(--board-cell-size, clamp(30px, calc((100vw - 320px) / 24), 48px));
+      flex: 0 0 var(--board-unit);
+      width: var(--board-unit);
+      height: var(--board-unit);
       display: flex;
       align-items: center;
       justify-content: center;
-      color: rgba(100, 116, 139, 0.6);
+      color: var(--text, #294c4a);
       font-weight: 600;
-      font-size: clamp(9px, 1.2vw, 12px);
-    }
-
-    @media (max-width: 800px) {
-      .corner, .header-cell, .row-header {
-        width: var(--board-cell-size, clamp(28px, calc((100vw - 24px) / 12), 44px));
-        height: var(--board-cell-size, clamp(28px, calc((100vw - 24px) / 12), 44px));
-      }
+      font-size: clamp(11px, calc(var(--board-unit) * .42), 20px);
     }
   `]
 })
@@ -153,6 +151,22 @@ export class BoardComponent {
       return { row, col, state: 'empty' };
     }
     return cell;
+  }
+
+  /** Join adjacent, publicly visible own ship tiles into a single tabletop piece.
+   * Enemy geometry is never considered, including the neighbours of a hit. */
+  getShipConnections(row: number, col: number): string {
+    if (this.isEnemy) return '';
+    const cell = this.board?.cells?.[row]?.[col];
+    if (cell?.state !== 'ship' || cell.shipId === undefined) return '';
+    const connected = (r: number, c: number) => {
+      const other = this.board.cells[r]?.[c];
+      return other?.state === 'ship' && other.shipId === cell.shipId;
+    };
+    return (connected(row - 1, col) ? 'n' : '') +
+           (connected(row + 1, col) ? 's' : '') +
+           (connected(row, col - 1) ? 'w' : '') +
+           (connected(row, col + 1) ? 'e' : '');
   }
 
   setPreviewCells(cells: { row: number; col: number }[]): void {

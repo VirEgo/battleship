@@ -27,11 +27,12 @@ import { MultiplayerService } from '../../services/multiplayer.service';
       @if (mpService.phase() === 'idle') {
         @if (mpService.joining()) {
           <div class="waiting-screen">
-            <div class="spinner"></div>
-            <p class="waiting-text">Подключение к игре...</p>
+            <div class="spinner" aria-hidden="true"></div>
+            <p class="waiting-text" role="status">Подключение к игре...</p>
           </div>
         } @else {
           <div class="lobby-body">
+            <p class="intro">Создайте комнату или введите код друга.</p>
             <button class="btn-primary" (click)="createRoom()">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="3" y="3" width="7" height="7"/>
@@ -72,8 +73,8 @@ import { MultiplayerService } from '../../services/multiplayer.service';
 
       @if (mpService.phase() === 'waiting') {
         <div class="waiting-screen">
-          <div class="spinner"></div>
-          <p class="waiting-text">Ожидание противника...</p>
+          <div class="spinner" aria-hidden="true"></div>
+          <p class="waiting-text" role="status">Ожидание противника...</p>
           <div class="code-card">
             <span class="code-card-label">Код комнаты</span>
             <span class="code-card-value">{{ mpService.roomCode() }}</span>
@@ -102,288 +103,132 @@ import { MultiplayerService } from '../../services/multiplayer.service';
   `,
   styles: [`
     :host {
-      --bg: #2a2218;
-      --surface: #3a3228;
-      --surface-alt: #2e2820;
-      --border: rgba(100, 85, 65, 0.4);
-      --border-strong: rgba(100, 85, 65, 0.6);
-      --accent: #c07060;
-      --accent-hover: #b06050;
-      --gold: #d09050;
-      --danger: #c05050;
-      --success: #5a9a8a;
-      --text: #e8ddd0;
-      --text-secondary: #a09080;
-      --text-tertiary: #807060;
-      --radius-sm: 6px;
-      --radius-md: 10px;
-      --radius-lg: 16px;
-      display: block;
-      width: 100%;
-      max-width: 420px;
+      display:block;
+      width:100%;
+      max-width:440px;
+      color:var(--text);
     }
 
     .lobby {
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-      padding: 24px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      backdrop-filter: blur(8px);
+      display:flex;
+      flex-direction:column;
+      gap:22px;
+      padding:28px;
+      background:var(--surface);
+      border:1px solid var(--border);
+      border-radius:var(--radius-lg);
+      box-shadow:var(--shadow);
     }
 
-    .lobby-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
+    .lobby-header, .lobby-brand {
+      display:flex;
+      align-items:center;
+      gap:10px;
+      min-width:0;
     }
-
-    .lobby-brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
+    .lobby-header { justify-content:space-between; }
     .lobby-icon {
-      width: 22px;
-      height: 22px;
-      color: var(--accent);
-      flex-shrink: 0;
+      width:38px; height:38px;
+      padding:8px;
+      background:var(--success-soft);
+      border-radius:12px;
+      color:var(--accent);
+      flex-shrink:0;
     }
-
     .lobby-title {
-      font-size: 18px;
-      font-weight: 700;
-      color: var(--text);
-      margin: 0;
+      font-family:var(--font-display);
+      font-size:clamp(20px,4.5vw,25px);
+      font-weight:700;
+      letter-spacing:-.025em;
+      color:var(--text);
+      margin:0;
     }
 
     .btn-close {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      width: 44px;
-      height: 44px;
-      flex-shrink: 0;
-      border: 1px solid var(--border);
-      background: transparent;
-      color: var(--text-secondary);
-      border-radius: var(--radius-sm);
-      cursor: pointer;
-      transition: all 0.2s;
+      display:flex; align-items:center; justify-content:center;
+      width:44px; height:44px; flex-shrink:0;
+      border:1px solid var(--border-strong);
+      background:var(--surface); color:var(--accent);
+      border-radius:var(--radius-sm);
+      cursor:pointer; transition:background .18s ease;
     }
+    .btn-close:hover { background:var(--surface-alt); }
 
-    .btn-close:hover {
-      color: var(--text);
-      border-color: rgba(100, 85, 65, 0.4);
+    .lobby-body { display:flex; flex-direction:column; gap:16px; }
+    .intro { font-size:14px; color:var(--text-secondary); }
+    .btn-primary, .btn-secondary {
+      display:flex; align-items:center; justify-content:center;
+      gap:8px; min-height:46px; padding:10px 20px;
+      border-radius:var(--radius-sm); font-size:14px; font-weight:700;
+      cursor:pointer; transition:background .18s ease, border-color .18s ease;
     }
-
-    .lobby-body {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .btn-primary {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 12px 24px;
-      border: none;
-      border-radius: var(--radius-sm);
-      background: var(--accent);
-      color: #e8ddd0;
-      font-size: 15px;
-      font-weight: 700;
-      cursor: pointer;
-      transition: all 0.2s;
-      min-height: 46px;
-    }
-
-    .btn-primary:hover {
-      background: var(--accent-hover);
-      transform: translateY(-1px);
-      box-shadow: 0 4px 16px rgba(192, 112, 96, 0.25);
-    }
-
+    .btn-primary { background:var(--accent); color:var(--on-accent); border:1px solid var(--accent); }
+    .btn-primary:hover { background:var(--accent-hover); }
     .btn-secondary {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 6px;
-      padding: 10px 20px;
-      border: 1px solid var(--border);
-      background: transparent;
-      color: var(--text-secondary);
-      border-radius: var(--radius-sm);
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s;
-      white-space: nowrap;
-      min-height: 46px;
+      border:1px solid var(--border-strong); background:var(--surface-alt); color:var(--text);
+      white-space:nowrap; flex-shrink:0;
     }
-
-    .btn-secondary:hover:not(:disabled) {
-      border-color: rgba(192, 112, 96, 0.3);
-      color: var(--text);
-      background: var(--surface);
-    }
-
-    .btn-secondary:disabled {
-      opacity: 0.35;
-      cursor: not-allowed;
-    }
-
-    .btn-secondary.small {
-      min-height: 44px;
-      padding: 6px 14px;
-      font-size: 12px;
-    }
+    .btn-secondary:hover:not(:disabled) { background:var(--success-soft); border-color:var(--accent); }
+    .btn-secondary:disabled { background:#eeeae0; color:var(--text-tertiary); opacity:1; cursor:not-allowed; }
+    .btn-secondary.small { min-height:44px; padding:8px 14px; font-size:13px; }
 
     .divider {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      color: var(--text-tertiary);
-      font-size: 12px;
+      display:flex; align-items:center; gap:12px;
+      color:var(--text-secondary); font-size:13px;
     }
-
-    .divider::before, .divider::after {
-      content: '';
-      flex: 1;
-      height: 1px;
-      background: var(--border);
-    }
-
-    .join-group {
-      display: flex;
-      gap: 8px;
-    }
-
+    .divider::before,.divider::after { content:''; flex:1; height:1px; background:var(--border); }
+    .join-group, .share-row { display:flex; gap:8px; width:100%; min-width:0; }
     .input {
-      min-width: 0;
-      width: 100%;
-      user-select: text;
-      flex: 1;
-      padding: 10px 14px;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--text);
-      border-radius: var(--radius-sm);
-      font-size: 16px;
-      min-height: 46px;
-      transition: border-color 0.2s;
+      min-width:0; width:100%; flex:1;
+      min-height:46px; padding:10px 13px;
+      user-select:text; -webkit-user-select:text;
+      border:1px solid var(--border-strong); border-radius:var(--radius-sm);
+      background:var(--surface); color:var(--text);
+      font-size:16px; transition:border-color .18s ease;
     }
-
-    .input::placeholder {
-      color: var(--text-tertiary);
-    }
-
-    .input:focus {
-      outline: none;
-      border-color: var(--accent);
-    }
-
-    .input.mono {
-      font-family: 'Inter', monospace;
-      letter-spacing: 1px;
-      font-size: 16px;
-    }
-
+    .input:focus { outline:2px solid var(--focus); outline-offset:1px; }
+    .input::placeholder { color:var(--text-tertiary); }
+    .input.mono { font-variant-numeric:tabular-nums; letter-spacing:.02em; }
     .waiting-screen {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 16px;
-      padding: 16px 0;
+      display:flex; flex-direction:column; align-items:center;
+      gap:18px; padding:8px 0; min-width:0;
     }
-
     .spinner {
-      width: 36px;
-      height: 36px;
-      border: 3px solid rgba(100, 85, 65, 0.4);
-      border-top-color: var(--accent);
-      border-radius: 50%;
-      animation: spin 1s linear infinite;
+      width:32px; height:32px;
+      border:3px solid var(--border); border-top-color:var(--accent);
+      border-radius:50%; animation:spin 1.2s linear infinite;
     }
-
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-
-    .waiting-text {
-      color: var(--text-secondary);
-      font-size: 14px;
-      margin: 0;
-    }
-
+    @keyframes spin { to { transform:rotate(360deg); } }
+    .waiting-text { font-size:15px; color:var(--text-secondary); text-align:center; }
     .code-card {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 6px;
-      padding: 16px 24px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-md);
+      display:flex; flex-direction:column; align-items:center; gap:8px;
+      width:100%; padding:16px;
+      background:var(--success-soft); border:1px solid var(--border);
+      border-radius:var(--radius-md);
     }
-
-    .code-card-label {
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 1.5px;
-      color: var(--text-tertiary);
-    }
-
+    .code-card-label { font-size:13px; color:var(--text-secondary); }
     .code-card-value {
-      font-size: 28px;
-      font-weight: 800;
-      letter-spacing: 6px;
-      color: var(--accent);
-      font-family: 'Inter', monospace;
+      font-size:clamp(24px,6vw,32px); font-weight:750;
+      letter-spacing:.18em; color:var(--text); font-variant-numeric:tabular-nums;
     }
-
-    .share-row {
-      display: flex;
-      gap: 8px;
-      width: 100%;
-    }
-
-    .hint {
-      color: var(--text-tertiary);
-      font-size: 12px;
-      margin: 0;
-      text-align: center;
-    }
-
+    .hint { color:var(--text-secondary); font-size:13px; line-height:1.45; text-align:center; }
     .message {
-      padding: 10px 14px;
-      background: var(--surface);
-      border-radius: var(--radius-sm);
-      color: var(--text-secondary);
-      font-size: 13px;
-      text-align: center;
-      overflow-wrap: anywhere;
+      padding:12px 14px; border:1px solid var(--border);
+      background:var(--surface-alt); border-radius:var(--radius-sm);
+      color:var(--text-secondary); font-size:14px;
+      text-align:center; overflow-wrap:anywhere;
     }
+    .invite-share { width:100%; }
 
-    .invite-share {
-      width: 100%;
+    @media (max-width:420px) {
+      .lobby { padding:18px; gap:16px; }
+      .join-group,.share-row { flex-direction:column; }
+      .waiting-screen { padding-block:4px; gap:12px; }
+      .code-card { padding:14px; }
     }
-
-    @media (max-width: 420px) {
-      .lobby { padding: 16px; gap: 14px; }
-      .join-group, .share-row { flex-direction: column; }
-      .waiting-screen { padding-block: 4px; gap: 12px; }
-      .code-card { width: 100%; padding: 12px; }
-    }
-
-    @media (max-height: 540px) and (orientation: landscape) {
-      .lobby { gap: 12px; padding: 14px; }
-      .waiting-screen { gap: 8px; padding-block: 0; }
+    @media (max-height:540px) and (orientation:landscape) {
+      .lobby { gap:14px; padding:20px; }
+      .waiting-screen { gap:10px; padding-block:0; }
     }
   `]
 })

@@ -1,6 +1,5 @@
 import { Component, EventEmitter, Input, Output, OnChanges, SimpleChanges, computed, signal } from '@angular/core';
 import { BoardComponent } from '../board/board.component';
-import { Board3dComponent } from '../board3d/board3d.component';
 import { Board, BOARD_COLUMNS, BOARD_SIZE } from '../../models/board.model';
 import { Cell } from '../../models/cell.model';
 import { SHIP_CONFIGS } from '../../models/ship.model';
@@ -14,7 +13,7 @@ const same = (a: Position | null, b: Position) => !!a && a.row === b.row && a.co
 @Component({
   selector: 'app-fleet-placement',
   standalone: true,
-  imports: [BoardComponent, Board3dComponent],
+  imports: [BoardComponent],
   templateUrl: './fleet-placement.component.html',
   styleUrl: './fleet-placement.component.scss',
 })
@@ -24,11 +23,9 @@ export class FleetPlacementComponent implements OnChanges {
   @Input({ required: true }) set board(value: Board) { this.draft.set(value); }
   @Input() set locked(value: boolean) { this.isLocked.set(value); }
   get locked(): boolean { return this.isLocked(); }
-  @Input() use3D = false;
   @Input() confirmLabel = 'Начать игру';
   @Output() readonly boardChange = new EventEmitter<Board>();
   @Output() readonly confirm = new EventEmitter<void>();
-  @Output() readonly renderingUnavailable = new EventEmitter<void>();
   readonly current = this.draft.asReadonly();
   readonly fleet = SHIP_CONFIGS;
   readonly sizes = [4, 3, 2, 1];

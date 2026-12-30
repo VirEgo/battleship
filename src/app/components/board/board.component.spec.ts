@@ -88,6 +88,55 @@ describe('BoardComponent', () => {
     expect(enemyButtons[23].getAttribute('aria-label')).toBe('Г3: без отметки');
   });
 
+  it('joins only contiguous intact tiles of the same own ship', () => {
+    const board = createBoard();
+    board.cells[0][0] = { row: 0, col: 0, state: 'ship', shipId: 3 };
+    board.cells[0][1] = { row: 0, col: 1, state: 'ship', shipId: 3 };
+    board.cells[0][2] = { row: 0, col: 2, state: 'hit', shipId: 3 };
+    board.cells[0][3] = { row: 0, col: 3, state: 'ship', shipId: 3 };
+    board.cells[1][3] = { row: 1, col: 3, state: 'ship', shipId: 4 };
+    board.cells[3][0] = { row: 3, col: 0, state: 'ship', shipId: 0 };
+    board.cells[4][0] = { row: 4, col: 0, state: 'ship', shipId: 0 };
+    create(board);
+    expect(component.getShipConnections(0, 0)).toBe('e');
+    expect(component.getShipConnections(0, 1)).toBe('w');
+    expect(component.getShipConnections(0, 2)).toBe('');
+    expect(component.getShipConnections(0, 3)).toBe('');
+    expect(component.getShipConnections(1, 3)).toBe('');
+    expect(component.getShipConnections(3, 0)).toBe('s');
+    expect(component.getShipConnections(4, 0)).toBe('n');
+    const buttons = fixture.nativeElement.querySelectorAll('button.cell');
+    expect(buttons[0].classList.contains('joins-right')).toBe(true);
+    expect(buttons[1].classList.contains('joins-left')).toBe(true);
+    expect(buttons[30].classList.contains('joins-bottom')).toBe(true);
+    expect(buttons[40].classList.contains('joins-top')).toBe(true);
+  });
+
+  it('never reveals enemy ship joins around hidden or hit cells', () => {
+    const board = createBoard();
+    board.cells[0][0] = { row: 0, col: 0, state: 'ship', shipId: 7 };
+    board.cells[0][1] = { row: 0, col: 1, state: 'ship', shipId: 7 };
+    board.cells[0][2] = { row: 0, col: 2, state: 'hit', shipId: 7 };
+    create(board, '', true, true);
+    expect(component.getShipConnections(0, 0)).toBe('');
+    expect(component.getShipConnections(0, 1)).toBe('');
+    expect(component.getShipConnections(0, 2)).toBe('');
+    expect(fixture.nativeElement.querySelectorAll('.ship, [class*="joins-"]').length).toBe(0);
+    expect(fixture.nativeElement.querySelectorAll('.hit-marker').length).toBe(1);
+  });
+
+  it('maintains one roving keyboard target after visual changes', () => {
+    create(createBoard(), '', true);
+    const buttons: NodeListOf<HTMLButtonElement> = fixture.nativeElement.querySelectorAll('button.cell');
+    expect(Array.from(buttons).filter(cell => cell.tabIndex === 0)).toHaveLength(1);
+    buttons[0].focus();
+    buttons[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(buttons[1]);
+    expect(buttons[0].tabIndex).toBe(-1);
+    expect(buttons[1].tabIndex).toBe(0);
+  });
+
   it('should show hit for enemy board', () => {
     const board = createBoard();
     board.cells[2][3] = { row: 2, col: 3, state: 'hit' };

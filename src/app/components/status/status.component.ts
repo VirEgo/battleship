@@ -23,95 +23,76 @@ import { CommonModule } from '@angular/common';
     </div>
   `,
   styles: [`
+
     :host {
-      display: flex;
-      align-items: center;
+      display:flex;
+      align-items:center;
+      min-width:0;
+      max-width:100%;
     }
 
     .status {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 4px 0;
+      display:flex;
+      align-items:center;
+      flex-wrap:wrap;
+      gap:4px 10px;
+      min-width:0;
+      padding:4px 0;
     }
 
     .status-message {
-      font-size: 13px;
-      color: rgba(160, 144, 128, 0.9);
-      font-weight: 500;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 320px;
+      min-width:0;
+      max-width:46ch;
+      font-size:13px;
+      line-height:1.35;
+      color:var(--text-secondary);
+      font-weight:550;
+      overflow-wrap:anywhere;
     }
 
     .turn-badge {
-      flex-shrink: 0;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 4px 12px;
-      border-radius: 20px;
-      font-size: 12px;
-      font-weight: 600;
-      white-space: nowrap;
+      flex-shrink:0;
+      display:flex;
+      align-items:center;
+      gap:6px;
+      padding:5px 10px;
+      border:1px solid var(--border);
+      border-radius:999px;
+      font-size:12px;
+      font-weight:650;
+      white-space:nowrap;
+      color:var(--text-secondary);
+      background:var(--surface-alt);
     }
 
     .turn-badge.player {
-      background: rgba(90, 154, 138, 0.15);
-      color: #5a9a8a;
-    }
-
-    .turn-badge.player .turn-badge-dot {
-      background: #5a9a8a;
-      box-shadow: 0 0 6px rgba(90, 154, 138, 0.5);
-    }
-
-    .turn-badge.ai {
-      background: rgba(160, 144, 128, 0.1);
-      color: rgba(160, 144, 128, 0.8);
-    }
-
-    .turn-badge.ai .turn-badge-dot {
-      background: rgba(160, 144, 128, 0.5);
-    }
-
-    .turn-badge.paused-badge {
-      background: rgba(208, 144, 80, 0.15);
-      color: #d09050;
-    }
-
-    .turn-badge.paused-badge .turn-badge-dot {
-      background: #d09050;
-      box-shadow: 0 0 6px rgba(208, 144, 80, 0.5);
+      background:var(--success-soft);
+      color:var(--accent);
+      border-color:var(--border-strong);
     }
 
     .turn-badge-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      transition: all 0.3s;
+      flex:none;
+      width:7px;
+      height:7px;
+      border-radius:50%;
+      background:currentColor;
     }
 
-    .turn-badge.player .turn-badge-dot {
-      animation: dotPulse 1.5s ease-in-out infinite;
+    .turn-badge.paused-badge {
+      background:var(--danger-soft);
+      color:var(--danger);
     }
 
-    @keyframes dotPulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.4; }
+    @media (min-width:1180px) {
+      .status-message { max-width:60ch; font-size:15px; }
+      .turn-badge { font-size:13px; }
     }
 
-    @media (max-width: 600px) {
-      .status-message {
-        min-width: 0; max-width: none; white-space: normal; line-height: 1.25;
-        font-size: 12px;
-      }
-
-      .turn-badge {
-        font-size: 11px;
-        padding: 3px 10px;
-      }
+    @media (max-width:650px) {
+      .status { width:100%; padding:3px 0; gap:4px 8px; }
+      .status-message { flex:1 1 110px; max-width:none; font-size:12px; }
+      .turn-badge { font-size:11px; padding:4px 8px; }
     }
   `]
 })

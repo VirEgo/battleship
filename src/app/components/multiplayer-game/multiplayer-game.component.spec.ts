@@ -18,6 +18,8 @@ describe('multiplayer game screen', () => {
   it('places the selected ship from the visible 2D board and locks controls after submission', () => {
     const screen = fixture.nativeElement as HTMLElement;
     const button = (selector: string) => screen.querySelector<HTMLButtonElement>(selector)!;
+    expect(screen.querySelector('app-board')).not.toBeNull();
+    expect(screen.querySelector('app-board3d, canvas, .mode-btn')).toBeNull();
     button('[data-ship-id="9"]').click();
     fixture.detectChanges();
     button('app-board app-cell .cell').click();
@@ -40,6 +42,9 @@ describe('multiplayer game screen', () => {
   });
 
   it('recomputes HP, score and counters from the resumed game rather than component defaults', () => {
+    const placementScroll = fixture.nativeElement.querySelector('.game-scroll') as HTMLElement;
+    expect(placementScroll).not.toBeNull();
+    placementScroll.scrollTop = 320;
     const mine = createRandomBoard(), enemy = createEmptyBoard();
     const pos = mine.ships[0].positions[0];
     mine.cells[pos.row][pos.col].state = 'hit';
@@ -50,6 +55,11 @@ describe('multiplayer game screen', () => {
       myBoard:mine.cells, myShips:mine.ships, enemyBoard:enemy.cells, myShotCount:4, enemyShotCount:2,
       winner:null, currentTurn:'G', opponentConnected:true });
     fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-board')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-board3d, canvas, .mode-btn')).toBeNull();
+    const battleScroll = fixture.nativeElement.querySelector('.game-scroll') as HTMLElement;
+    expect(battleScroll).not.toBe(placementScroll);
+    expect(battleScroll.scrollTop).toBe(0);
     expect(fixture.componentInstance.score()).toBe(70);
     expect([fixture.componentInstance.playerShots(), fixture.componentInstance.aiShots()]).toEqual([4,2]);
     const stats = fixture.nativeElement.querySelectorAll('.stat-value');

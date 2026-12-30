@@ -59,6 +59,30 @@ describe('CellComponent', () => {
     expect(fixture.nativeElement.querySelector('.sunk-marker')).toBeTruthy();
   });
 
+  it('keeps state markers decorative and accessible names on native buttons', () => {
+    create('miss', true);
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector('button.cell');
+    for (const state of ['miss', 'hit', 'sunk'] as const) {
+      fixture.componentRef.setInput('cell', { row: 0, col: 0, state });
+      fixture.detectChanges();
+      expect(button.querySelector('.' + state + '-marker')?.getAttribute('aria-hidden')).toBe('true');
+      expect(button.getAttribute('aria-label')).toBe(component.accessibleLabel);
+    }
+  });
+
+  it('adds a separate blocked marker only when the cell is previewed', () => {
+    create('empty', true, true);
+    const button: HTMLButtonElement = fixture.nativeElement.querySelector('button.cell');
+    expect(button.classList.contains('preview')).toBe(true);
+    expect(button.classList.contains('blocked-preview')).toBe(false);
+    fixture.componentRef.setInput('invalidPreview', true);
+    fixture.detectChanges();
+    expect(button.classList.contains('blocked-preview')).toBe(true);
+    fixture.componentRef.setInput('preview', false);
+    fixture.detectChanges();
+    expect(button.classList.contains('blocked-preview')).toBe(false);
+  });
+
   it('should emit cellClick when clickable', () => {
     create('empty', true);
     const spy = vi.spyOn(component.cellClick, 'emit');

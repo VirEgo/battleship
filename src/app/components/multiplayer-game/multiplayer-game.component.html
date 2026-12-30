@@ -15,37 +15,25 @@
       />
     </div>
     <div class="topbar-right">
-      <button
-        class="mode-btn"
-        [attr.aria-label]="use3D() ? 'Переключить на 2D' : 'Переключить на 3D'"
-        [class.active]="use3D()"
-        (click)="toggle3D()"
-      >
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
-          <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
-          <line x1="12" y1="22.08" x2="12" y2="12"/>
-        </svg>
-        {{ use3D() ? '3D' : '2D' }}
-      </button>
       <button class="btn-ghost" (click)="leaveGame()">Выйти</button>
     </div>
   </header>
 
-  <main class="game-scroll">
-    @if (mpService.phase() === 'placement') {
-      <app-fleet-placement [board]="mpService.myBoardData()" [use3D]="use3D()"
+  @if (mpService.phase() === 'placement') {
+    <main class="game-scroll">
+      <app-fleet-placement [board]="mpService.myBoardData()"
         [locked]="mpService.isPlacementReady()" confirmLabel="Подтвердить флот"
         (boardChange)="mpService.setPlacementBoard($event)"
-        (confirm)="mpService.confirmPlacement()" (renderingUnavailable)="use3D.set(false)" />
-    } @else if (mpService.phase() === 'playing' || mpService.phase() === 'gameOver') {
+        (confirm)="mpService.confirmPlacement()" />
+    </main>
+  } @else if (mpService.phase() === 'playing' || mpService.phase() === 'gameOver') {
+    <main class="game-scroll">
       <div class="combat-shell">
         <app-combat-boards
           [ownBoard]="mpService.myBoardData()" [enemyBoard]="mpService.enemyBoardData()"
-          [use3D]="use3D()" [phase]="battlePhase()" [myTurn]="mpService.currentTurn() === mpService.playerId()"
+          [myTurn]="mpService.currentTurn() === mpService.playerId()"
           [canShoot]="mpService.canShoot()" [ownHealth]="playerHealth()" [enemyHealth]="aiHealth()"
-          [shots]="playerShots()" [hits]="playerHits()" (shot)="onShoot($event)"
-          (renderingUnavailable)="use3D.set(false)" />
+          [shots]="playerShots()" [hits]="playerHits()" (shot)="onShoot($event)" />
         <aside class="score-card" aria-label="Сводка боя">
           <h2>Сводка боя</h2>
           <div class="stat-row"><span>Ваши палубы</span><strong class="stat-value">{{ playerHealth() }} / {{ fleetHealth }}</strong></div>
@@ -53,8 +41,8 @@
           <div class="stat-row"><span>Ваши очки</span><strong class="stat-value">{{ score() }}</strong></div>
         </aside>
       </div>
-    }
-  </main>
+    </main>
+  }
 
   @if (mpService.phase() === 'gameOver') {
     <div class="game-over-overlay">

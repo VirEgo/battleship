@@ -1,4 +1,4 @@
-import { Component, Output, EventEmitter, computed, signal } from '@angular/core';
+import { Component, Output, EventEmitter, computed } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { MultiplayerService } from '../../services/multiplayer.service';
 import { Cell } from '../../models/cell.model';
@@ -18,7 +18,6 @@ import { FLEET_HEALTH } from '../../models/fleet';
 export class MultiplayerGameComponent {
   @Output() onLeave = new EventEmitter<void>();
 
-  use3D = signal(false);
   readonly battlePhase = computed<GamePhase>(() => {
     const phase = this.mpService.phase();
     return phase === 'gameOver' ? 'gameOver' : phase === 'playing' ? (this.mpService.paused() ? 'paused' : 'playing') : 'placement';
@@ -43,10 +42,6 @@ export class MultiplayerGameComponent {
   }
 
   constructor(public mpService: MultiplayerService) { }
-
-  toggle3D(): void {
-    this.use3D.update((v) => !v);
-  }
 
   onShoot(cell: Cell): void {
     if (this.mpService.phase() !== 'playing' || !this.mpService.isMyTurn()) return;

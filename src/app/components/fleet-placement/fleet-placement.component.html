@@ -1,28 +1,20 @@
 <section class="dock" aria-label="Расстановка флота">
   <header class="dock-heading">
-    <div><p class="eyebrow">ПОДГОТОВКА К ИГРЕ</p><h2>Расстановка флота</h2></div>
+    <h2>Расстановка флота</h2>
     <div class="count"><b>{{ current().ships.length }}</b> / {{ fleet.length }}</div>
   </header>
 
   <div class="workspace">
-    <div class="chart" [class.is-3d]="use3D">
-      @if (use3D) {
-        @defer (on immediate) {
-          <app-board3d [board]="current()" [clickable]="!locked" label="Ваш флот" gamePhase="placement"
-            [placementPreview]="preview()" [placementValid]="valid()"
-            (cellClicked)="tap($event)" (cellHovered)="trackCell($event)" (cellLeft)="trackCell(null)"
-            (renderingUnavailable)="renderingUnavailable.emit()" />
-        } @placeholder { <div class="scene-placeholder" role="status">Подготовка 3D-доски…</div> }
-      } @else {
-        <app-board [board]="current()" [clickable]="!locked" label="Ваш флот"
-          [highlightedCells]="preview()" [invalidPreview]="!valid()"
-          (cellClicked)="tap($event)" (cellHovered)="trackCell($event)" (cellLeft)="trackCell(null)" />
-      }
+    <div class="chart">
+      <app-board [board]="current()" [clickable]="!locked" label="Ваш флот"
+        [highlightedCells]="preview()" [invalidPreview]="!valid()"
+        (cellClicked)="tap($event)" (cellHovered)="trackCell($event)" (cellLeft)="trackCell(null)" />
     </div>
 
     <div class="tools">
+      <h3 class="tools-title">Ваши корабли</h3>
       <fieldset [disabled]="locked" class="picker">
-        <legend>Ваши корабли</legend>
+        <legend class="visually-hidden">Ваши корабли</legend>
         <div class="ship-list">
           @for (config of fleet; track $index; let id = $index) {
             <button type="button" class="ship-chip" [class.placed]="placed().has(id)"
@@ -35,29 +27,32 @@
           }
         </div>
       </fieldset>
+      <div class="tool-actions">
       <p class="message" aria-live="polite" [class.warn]="cursor() && !valid() && !locked && size()">{{ status() }}</p>
       @if (!locked) {
         <div class="edit-actions">
           <button type="button" data-action="rotate" (click)="rotate()" [disabled]="size() < 2"
             [attr.aria-label]="'Повернуть корабль. Сейчас ' + (horizontal() ? 'горизонтально' : 'вертикально')">
-            {{ horizontal() ? '↔' : '↕' }} Повернуть
+            <span aria-hidden="true" class="rotation-hint">{{ horizontal() ? '↔' : '↕' }}</span> Повернуть
           </button>
           <button type="button" class="apply" data-action="apply" [disabled]="!canApply()" (click)="apply()">
+            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
             {{ ship() ? 'Переместить' : 'Поставить' }}
           </button>
-          @if (ship()) { <button type="button" data-action="remove" (click)="remove()">Убрать</button> }
-          @if (pending()) { <button type="button" data-action="cancel" (click)="cancel()">Отмена</button> }
+          @if (ship()) { <button type="button" data-action="remove" (click)="remove()"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg>Убрать</button> }
+          @if (pending()) { <button type="button" data-action="cancel" (click)="cancel()"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg>Отмена</button> }
         </div>
         <div class="fleet-actions">
-          <button type="button" data-action="shuffle" (click)="shuffle()">Случайно</button>
-          <button type="button" data-action="undo" (click)="undo()" [disabled]="!history().length">Шаг назад</button>
-          <button type="button" data-action="clear" (click)="clear()" [disabled]="!current().ships.length">Очистить</button>
+          <button type="button" data-action="shuffle" (click)="shuffle()"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h2c4 0 5 12 10 12h6M18 15l3 3-3 3M3 18h2c2 0 3-2 4-4M13 8c1-2 2-2 4-2h4M18 3l3 3-3 3"/></svg>Случайно</button>
+          <button type="button" data-action="undo" (click)="undo()" [disabled]="!history().length"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5L3 10l5 5M3 10h10a7 7 0 0 1 7 7v2"/></svg>Шаг назад</button>
+          <button type="button" data-action="clear" (click)="clear()" [disabled]="!current().ships.length"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg>Очистить</button>
         </div>
       }
-      <ng-content select="[fleet-options]" />
+      <div class="options"><ng-content select="[fleet-options]" /></div>
       <button type="button" class="confirm" data-action="confirm" [disabled]="locked || !full() || pending()" (click)="finish()">
         {{ locked ? 'Флот подтверждён' : confirmLabel }}
       </button>
+      </div>
     </div>
   </div>
 </section>

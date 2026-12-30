@@ -1,6 +1,6 @@
 import { Component, signal, OnInit, effect } from '@angular/core';
 import { FleetPlacementComponent } from './components/fleet-placement/fleet-placement.component';
-import { CombatBoardsComponent, COMPACT_BATTLE_QUERY } from './components/combat-boards/combat-boards.component';
+import { CombatBoardsComponent } from './components/combat-boards/combat-boards.component';
 import { CommonModule } from '@angular/common';
 import { ControlsComponent } from './components/controls/controls.component';
 import { StatusComponent } from './components/status/status.component';
@@ -22,8 +22,6 @@ import { MultiplayerService } from './services/multiplayer.service';
 export class App implements OnInit {
 
   readonly gameMode = signal<'menu' | 'singleplayer' | 'multiplayer'>('menu');
-  // A small/touch screen starts with the easy-to-tap chart; 3D is always one tap away.
-  readonly use3D = signal(typeof window !== 'undefined' && !!window.matchMedia && !window.matchMedia(COMPACT_BATTLE_QUERY).matches);
 
   private connectionAttempt = 0;
 
@@ -78,10 +76,6 @@ export class App implements OnInit {
 
   onMpLeave(): void {
     this.backToMenu();
-  }
-
-  toggle3D(): void {
-    this.use3D.update((v) => !v);
   }
 
   onStartGame(): void {

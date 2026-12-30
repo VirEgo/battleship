@@ -12,22 +12,13 @@
     }
   </div>
 }
-<div class="boards" [class.compact]="isCompact()" [class.three-d]="use3D()">
+<div class="boards" [class.compact]="isCompact()">
   @for (side of visible(); track $index) {
     <section class="board-section" [attr.data-board-side]="side"
       [attr.aria-label]="side === 'own' ? 'Ваш флот' : 'Флот противника'">
-      @if (use3D()) {
-        @defer (on immediate) {
-        <app-board3d [gamePhase]="phase()" [board]="side === 'own' ? ownBoard() : enemyBoard()"
-          [isEnemy]="side === 'enemy'" [label]="side === 'own' ? 'Ваш флот' : 'Флот противника'"
-          [clickable]="side === 'enemy' && canShoot()" (cellClicked)="shot.emit($event)"
-          (renderingUnavailable)="renderingUnavailable.emit()" />
-        } @placeholder { <div class="loading-scene" role="status">Загрузка 3D…</div> }
-      } @else {
-        <app-board [board]="side === 'own' ? ownBoard() : enemyBoard()" [isEnemy]="side === 'enemy'"
-          [label]="side === 'own' ? 'Ваш флот' : 'Флот противника'"
-          [clickable]="side === 'enemy' && canShoot()" (cellClicked)="shot.emit($event)" />
-      }
+      <app-board [board]="side === 'own' ? ownBoard() : enemyBoard()" [isEnemy]="side === 'enemy'"
+        [label]="side === 'own' ? 'Ваш флот' : 'Флот противника'"
+        [clickable]="side === 'enemy' && canShoot()" (cellClicked)="shot.emit($event)" />
     </section>
   }
 </div>
